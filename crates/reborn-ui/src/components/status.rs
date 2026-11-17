@@ -60,6 +60,30 @@ pub fn home_bar(c: &mut Canvas, ui: &Ui, m: &AppModel) {
     c.mark_moving(Moving::StatusBar { start, end });
 }
 
+/// At or below this the battery fill turns red (the status bar and the Bluetooth list).
+pub(crate) const LOW_PERCENT: u8 = 15;
+
+/// A battery: outlined body with its nub on the right and a fill that grows with `percent`
+/// (none, or above 100, draws it empty). `body` is x, y, width and height of the body; the nub
+/// sits 3 px beyond it. The status bar and the Bluetooth list share it.
+pub(crate) fn battery_glyph(
+    c: &mut Canvas,
+    body: (f32, f32, f32, f32),
+    tint: u32,
+    fill: u32,
+    percent: Option<u8>,
+) {
+    let (x, y, w, h) = body;
+    c.rrect_outline(x, y, w, h, 3., 1., tint);
+    c.rect(x + w + 1., y + (h / 2. - 2.).floor(), 2., 4., tint);
+    if let Some(p) = percent.filter(|p| *p <= 100) {
+        let lit = ((w - 4.) * f32::from(p) / 100.)
+            .round()
+            .max(if p > 0 { 2. } else { 0. });
+        c.rect(x + 2., y + 2., lit, h - 4., fill);
+    }
+}
+
 /// The clock, radios, charging and battery, right-aligned; returns the left
 /// edge of what it drew. `roomy` is Reborn's own bar (Beta 7.5: larger
 /// numbers and icons); skins place the compact one in their own layouts.
@@ -68,7 +92,7 @@ pub(crate) fn status_cluster(c: &mut Canvas, ui: &Ui, m: &AppModel, tint: u32, r
     let low = matches!(
         b.level,
         LowBattery::Low | LowBattery::Critical | LowBattery::ShuttingDown
-    ) || b.percent.is_some_and(|p| p <= 15);
+    ) || b.percent.is_some_and(|p| p <= LOW_PERCENT);
     let fill = if low { color::DANGER } else { color::TEXT };
     // Sizes: battery, numbers, clock, icons (Wi-Fi and Bluetooth look
     // smaller than the USB plug at the same size) and their spacing.
@@ -81,14 +105,7 @@ pub(crate) fn status_cluster(c: &mut Canvas, ui: &Ui, m: &AppModel, tint: u32, r
     let text_tint = if roomy { color::TEXT } else { tint };
     // Battery body, nub and charge level.
     let (x0, y0) = (465. - bw, (18. - bh / 2.).floor());
-    c.rrect_outline(x0, y0, bw, bh, 3., 1., tint);
-    c.rect(x0 + bw + 1., y0 + (bh / 2. - 2.).floor(), 2., 4., tint);
-    if let Some(p) = b.percent.filter(|p| *p <= 100) {
-        let w = ((bw - 4.) * f32::from(p) / 100.)
-            .round()
-            .max(if p > 0 { 2. } else { 0. });
-        c.rect(x0 + 2., y0 + 2., w, bh - 4., fill);
-    }
+    battery_glyph(c, (x0, y0, bw, bh), tint, fill, b.percent);
     let mut right = x0 - 8.;
     if let Some(p) = b.percent.filter(|p| *p <= 100) {
         let text = p.to_string();

@@ -466,6 +466,50 @@ enum Radio {
     Bluetooth,
 }
 
+/// A radio row's subtitle centred on `cy`; a connected Bluetooth device whose headset reported
+/// a level (0 to 100) gets it after "Connected" as a Mac shows it.
+fn subtitle(c: &mut Canvas, ui: &Ui, row: &Item, bluetooth: bool, cy: f32, tint: u32) {
+    c.text_mid(28., cy, 330., &row.secondary, Face::R11, tint);
+    let device = bluetooth.then(|| ui.device(Some(&row.key))).flatten();
+    let level = device
+        .filter(|d| d.usable_audio())
+        .and_then(|d| d.battery)
+        .filter(|p| *p <= 100);
+    if let Some(percent) = level {
+        // After the text as drawn (cut to its room), not as long as it is.
+        let shown = text::fit(Face::R11, &row.secondary, 330.);
+        headset_battery(c, 28. + text::width(Face::R11, &shown), cy, percent, tint);
+    }
+}
+
+/// ` – `, a small battery and the level, in the subtitle's line starting at `x` and centred on
+/// `cy`. The fill is red when low.
+fn headset_battery(c: &mut Canvas, x: f32, cy: f32, percent: u8, tint: u32) {
+    let face = Face::R11;
+    let x = x + c.text(x, cy + face.mid_offset(), " – ", face, tint);
+    let (w, h) = (18., 10.);
+    let fill = if percent <= components::LOW_PERCENT {
+        color::DANGER
+    } else {
+        tint
+    };
+    components::battery_glyph(
+        c,
+        (x, (cy - h / 2.).floor(), w, h),
+        tint,
+        fill,
+        Some(percent),
+    );
+    // The body, its nub (3 px) and a gap.
+    c.text(
+        x + w + 8.,
+        cy + face.mid_offset(),
+        &format!("{percent}%"),
+        face,
+        tint,
+    );
+}
+
 fn radio(
     c: &mut Canvas,
     ui: &Ui,
@@ -577,7 +621,7 @@ fn radio(
             if row.enabled { color::TEXT } else { color::DIM },
         );
         let sub_color = if connected { accent } else { color::MUTED };
-        c.text_mid(28., y + 38., 330., &row.secondary, Face::R11, sub_color);
+        subtitle(c, ui, row, kind == Radio::Bluetooth, y + 38., sub_color);
         if kind == Radio::Wifi {
             if let Some(n) = ui.wifi.networks.iter().find(|n| n.ssid == row.label) {
                 signal_bars(c, WIDTH - 24., y + 26., n.bars.min(4));

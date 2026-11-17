@@ -1013,7 +1013,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.pairing_focus = 0;
         }
     );
-    case!("23-bluetooth", at(Screen::Bluetooth, ""), |_, m| {
+    case!("23-bluetooth", at(Screen::Bluetooth, ""), |ui, m| {
+        ui.bluetooth.devices[0].battery = Some(70);
         m.output = AudioOutput::Bluetooth("AA".into());
         m.navigation.focus = 2;
     });

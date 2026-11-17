@@ -10,7 +10,7 @@ use crate::{
 use reborn_core::{AppModel, AudioOutput, Track};
 
 mod status;
-pub(crate) use status::status_cluster;
+pub(crate) use status::{battery_glyph, status_cluster, LOW_PERCENT};
 pub use status::{home_bar, status_bar};
 
 /// `m:ss`, or `h:mm:ss` from an hour on (audiobooks).
