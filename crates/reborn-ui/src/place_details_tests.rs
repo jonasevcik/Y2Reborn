@@ -32,6 +32,7 @@ fn player() -> (Ui, AppModel) {
         codec: on.then(|| "LDAC".into()),
         connecting: false,
         auto_connect: true,
+        battery: None,
     };
     ui.bluetooth.devices = vec![device("Buds", true), device("Speaker", false)];
     (ui, AppModel::default())
@@ -171,4 +172,19 @@ fn an_update_is_explained_beside_what_can_be_done() {
     assert_eq!(of_key(&update, "update_install").title, "Ready to Install");
     let notices = of_key(&update, "update_notifications");
     assert_eq!(notices.title, "Update Notifications");
+}
+
+#[test]
+fn a_headset_that_reports_its_battery_has_it_in_the_panel() {
+    let (mut ui, mut m) = player();
+    m.screen = Screen::Bluetooth;
+    for device in &mut ui.bluetooth.devices {
+        device.battery = Some(80);
+    }
+    let battery = ("Battery".to_owned(), "80%".to_owned());
+    let all = panels(&ui, &mut m);
+    let of = |key: &str| &all.iter().find(|(k, _)| k == key).expect("the row").1.facts;
+    assert!(of("bt_device:Buds").contains(&battery));
+    // A device that is not connected has no level to show, whatever was last read.
+    assert!(!of("bt_device:Speaker").contains(&battery));
 }

@@ -186,6 +186,9 @@ fn setting(c: &mut Canvas, ui: &Ui, m: &AppModel, row: &Item, y: f32, focused: b
             color::MUTED
         };
         c.text_mid(X, mid + 11., room, &row.secondary, Face::R11, ink);
+        if m.screen == Screen::Bluetooth {
+            battery_after(c, ui, row, (X, mid + 11.), room, ink);
+        }
     } else if text::width(face, &row.label) <= room {
         c.text_mid(X, mid, room, &row.label, face, tint);
     } else {
@@ -194,6 +197,50 @@ fn setting(c: &mut Canvas, ui: &Ui, m: &AppModel, row: &Item, y: f32, focused: b
             c.text_mid(X, mid - 9. + n as f32 * 18., room, line, face, tint);
         }
     }
+}
+
+/// A connected Bluetooth device whose headset reported a level (0 to 100) gets it after its
+/// state line ("Connected") as a Mac shows it. The line starts at `x`, is centred on `cy` and
+/// was cut to `room`.
+fn battery_after(c: &mut Canvas, ui: &Ui, row: &Item, (x, cy): (f32, f32), room: f32, tint: u32) {
+    let level = ui
+        .device(Some(&row.key))
+        .filter(|d| d.usable_audio())
+        .and_then(|d| d.battery)
+        .filter(|p| *p <= 100);
+    if let Some(percent) = level {
+        // After the text as drawn, not as long as it is.
+        let shown = text::fit(Face::R11, &row.secondary, room);
+        headset_battery(c, x + text::width(Face::R11, &shown), cy, percent, tint);
+    }
+}
+
+/// ` – `, a small battery and the level, in a line of text starting at `x` and centred on `cy`.
+/// The fill is red when low.
+fn headset_battery(c: &mut Canvas, x: f32, cy: f32, percent: u8, tint: u32) {
+    let face = Face::R11;
+    let x = x + c.text(x, cy + face.mid_offset(), " – ", face, tint);
+    let (w, h) = (18., 10.);
+    let fill = if percent <= components::LOW_PERCENT {
+        color::DANGER
+    } else {
+        tint
+    };
+    components::battery_glyph(
+        c,
+        (x, (cy - h / 2.).floor(), w, h),
+        tint,
+        fill,
+        Some(percent),
+    );
+    // The body, its nub (3 px) and a gap.
+    c.text(
+        x + w + 8.,
+        cy + face.mid_offset(),
+        &format!("{percent}%"),
+        face,
+        tint,
+    );
 }
 
 /// What the panel says about the row in focus.

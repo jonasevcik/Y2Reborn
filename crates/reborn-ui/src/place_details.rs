@@ -165,6 +165,11 @@ fn bluetooth(ui: &Ui, m: &AppModel, row: &Item) -> Option<Details> {
     if let Some(codec) = device.codec.as_ref().filter(|_| device.usable_audio()) {
         facts.push(fact("Codec", codec.as_str()));
     }
+    // Also here: a skin's rows show the state line alone.
+    let battery = device.battery.filter(|p| *p <= 100);
+    if let Some(percent) = battery.filter(|_| device.usable_audio()) {
+        facts.push(fact("Battery", format!("{percent}%")));
+    }
     if device.saved_pairing() {
         let by_itself = if device.auto_connect { "On" } else { "Off" };
         facts.push(fact("Auto-connect", by_itself));
