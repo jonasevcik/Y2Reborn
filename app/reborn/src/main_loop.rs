@@ -112,6 +112,7 @@ pub(crate) fn run() -> Result<(), String> {
         // A previous instance may have ended on the dark shutdown frame.
         let _ = power::blank(false);
         model.platform.brightness_available = power::brightness_available();
+        model.platform.hires_available = reborn_audio::hires_available();
         // The battery first: Battery Saver may cap the brightness.
         model.platform.battery = power::battery(&power::status());
         if model.platform.brightness_available {
@@ -386,6 +387,7 @@ pub(crate) fn run() -> Result<(), String> {
         bt_idle_off: false,
         bt_restoring: None,
         awake_published: None,
+        hires_sink: false,
     };
     rt.model.library.shelf = books::load_shelf(&root.join("state/books.json"));
     rt.shelf_written = rt.model.library.shelf.clone();
@@ -1235,6 +1237,7 @@ impl MainLoop {
     fn ui_and_jack(&mut self, rt: &mut Runtime) {
         rt.wifi_idle_tick();
         rt.bluetooth_idle_tick();
+        rt.hires_tick();
         self.log.heartbeat("ui", 10);
         if rt.ui.observe(&rt.model) | rt.ui.expire_notice() | rt.ui.animating() {
             rt.dirty.mark_render();
