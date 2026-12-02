@@ -163,5 +163,13 @@
     1488
   ],
   "supersample": 4,
+  "snap_stems": [
+    "L23",
+    "R13",
+    "R15"
+  ],
+  "snap_rows": [
+    "L23"
+  ],
   "runtime_font_files": false
 }

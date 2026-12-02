@@ -10,8 +10,15 @@ Outputs (one byte per texel, sampled by the renderer as luminance-alpha):
   crates/reborn-ui/src/fontdata.rs and maskdata.rs   the matching metrics/rectangles
 
 Glyphs are rendered once per (weight, pixel size), so the renderer draws every
-character 1:1 on the pixel grid instead of scaling one bitmap. Open Sans is
-licensed under the SIL OFL 1.1 (assets/fonts/OpenSans-OFL.txt).
+character 1:1 on the pixel grid instead of scaling one bitmap. The renderer rounds a
+glyph's position to whole pixels, but not where a stem or a top edge sits inside it, so
+with stems about one pixel wide a stem that starts mid-pixel is split over two columns, and
+a top edge between two rows fades into a faint row. The sets in SNAP_STEMS (Regular 13 and
+15, Light 23) have each glyph shifted sideways by at most a quarter of a pixel, to the phase that
+puts its vertical stems on whole pixels; the sets in SNAP_ROWS (Light 23) are also stretched
+vertically, baseline fixed, so the x-height, cap height, ascender, descender and digit
+height land on whole rows. Advances and cell sizes are unchanged. Open Sans is licensed
+under the SIL OFL 1.1 (assets/fonts/OpenSans-OFL.txt).
 
 Usage: build_ui_assets.py [--fonts DIR]    (default /usr/share/fonts/TTF)
 """
@@ -62,6 +69,14 @@ SETS = [
     ('S36', 1, 'SemiBold', 36, CAPS),
 ]
 PAGE_W = 1024
+# Sets whose glyphs are shifted sideways so vertical stems land on whole pixels (see the docstring).
+SNAP_STEMS = {'R13', 'R15', 'L23'}
+# Sets whose glyphs are also stretched vertically so the x-height, cap height, ascender and descender (and the
+# digit height) land on whole rows: baseline fixed, piecewise linear between those heights.
+SNAP_ROWS = {'L23'}
+SNAP_HI = 16     # the shift is searched in 1/16 px steps, on the glyph rendered 16 times larger
+SNAP_MAX = 0.25  # farthest a glyph moves, in px: more makes the gaps between neighbours visibly uneven
+SNAP_PENALTY = 0.25  # score lost per px moved, so a glyph moves only for a real gain
 
 
 def load_font(fonts: Path, weight: str, px: float):
@@ -76,8 +91,108 @@ def glyph_image(fonts, weight, px, ch, size, origin, ss):
     return img.reduce(ss) if ss > 1 else img
 
 
-def build_set(fonts, weight, px, chars, ss):
-    """Return (cell_w, cell_h, ascent, pad, [(ch, mask, advance64)])."""
+def stem_runs(big, rows, hi):
+    """Vertical stems of a glyph rendered `hi` times larger: (x0, x1) runs of columns inked through at least
+    90% of the band `rows` (y0, y1) and at least 0.6 px wide. Round sides are not stems, only straight verticals."""
+    y0, y1 = rows
+    cols = big.crop((0, y0, big.width, y1)).resize((big.width, 1), Image.BOX).tobytes()
+    runs, x = [], 0
+    while x < len(cols):
+        if cols[x] >= 230:
+            start = x
+            while x < len(cols) and cols[x] >= 230:
+                x += 1
+            if x - start >= 0.6 * hi:
+                runs.append((start, x))
+        else:
+            x += 1
+    return runs
+
+
+def stem_purity(mask, stems, shift, mid, hi):
+    """Per stem, the share of its ink on `mid` (a row of the reduced mask) that sits in its strongest pixel,
+    with the stems moved by `shift` hi-px: 1.0 is a stem wholly on one pixel column."""
+    row = mask.crop((0, mid, mask.width, mid + 1)).tobytes()
+    out = []
+    for a, b in stems:
+        vals = row[(a + shift) // hi:(b + shift - 1) // hi + 1]
+        out.append(max(vals) / sum(vals) if sum(vals) else 0.0)
+    return out
+
+
+def row_anchors(font, px):
+    """Heights above the baseline (px) of Open Sans' x-height, cap height, ascender, descender and digits at this
+    size, and where they should land: the nearest whole row, with the ascender kept as far above the cap height
+    as the font has it (rounded). Returns ([(from, to)] for letters, [(from, to)] for digits)."""
+    top = lambda c: -font.getbbox(c, anchor='ls')[1] / SNAP_HI
+    xh, cap, asc, dig = top('x'), top('H'), top('l'), top('1')
+    desc = font.getbbox('p', anchor='ls')[3] / SNAP_HI
+    cap_to = max(round(cap), round(xh))
+    letters = [(-desc, -round(desc)), (0., 0), (xh, round(xh)), (cap, cap_to), (asc, cap_to + round(asc - cap))]
+    return letters, [(0., 0), (dig, round(dig))]
+
+
+def warp_rows(big, asc, anchors, hi):
+    """Stretch the hi-res glyph image `big` (baseline at row asc * hi) so each height above the baseline in
+    `anchors` [(from, to)], ascending, moves to its target; between anchors the rows are scaled linearly, outside
+    them the glyph only moves."""
+    w, h = big.size
+    ys = [(asc - a) * hi for a, _ in anchors][::-1]   # top to bottom
+    yd = [round((asc - b) * hi) for _, b in anchors][::-1]
+    cuts = [(0, yd[0], ys[0] - yd[0], ys[0])]          # above the top anchor: shifted
+    cuts += [(yd[i], yd[i + 1], ys[i], ys[i + 1]) for i in range(len(ys) - 1)]
+    cuts.append((yd[-1], h, ys[-1], ys[-1] + h - yd[-1]))  # below the bottom anchor: shifted
+    mesh = [((0, d0, w, d1), (0, s0, 0, s1, w, s1, w, s0)) for d0, d1, s0, s1 in cuts if d1 > d0]
+    return big.transform(big.size, Image.MESH, mesh, Image.BILINEAR)
+
+
+def cell_edge_clear(mask, ch):
+    """A shifted or stretched glyph must leave the outermost columns and rows of its cell empty, or ink was cut."""
+    w, h = mask.size
+    for edge in ((0, 0, 1, h), (w - 1, 0, w, h), (0, 0, w, 1), (0, h - 1, w, h)):
+        if any(mask.crop(edge).tobytes()):
+            raise SystemExit(f'U+{ch:04X} reaches the cell edge after the shift or stretch')
+
+
+def snapped_glyph(font, ch, size, origin, xheight, anchors=None):
+    """Render `ch` with `font` (SNAP_HI times the set's size) and shift it sideways, by at most SNAP_MAX px, to
+    where its stems fit whole pixels best. Returns (mask, shift in px, stem purity before, stem purity after);
+    a glyph without a vertical stem stays where it is."""
+    hi = SNAP_HI
+    big = Image.new('L', (size[0] * hi, size[1] * hi), 0)
+    ImageDraw.Draw(big).text((origin[0] * hi, origin[1] * hi), chr(ch), font=font, fill=255, anchor='ls')
+    if anchors:
+        letters, digits = anchors
+        big = warp_rows(big, origin[1], digits if chr(ch).isdigit() and ch < 128 else letters, hi)
+        xheight = round(xheight)
+    base = origin[1]
+    rows = (round((base - 0.55 * xheight) * hi), round((base - 0.15 * xheight) * hi))
+    mid = round(base - 0.35 * xheight)
+    stems = stem_runs(big, rows, hi)
+    if not stems:
+        mask = big.reduce(hi)
+        cell_edge_clear(mask, ch)
+        return mask, 0.0, [], []
+    best, before = None, []
+    limit = int(SNAP_MAX * hi)
+    for k in sorted(range(-limit, limit + 1), key=abs):  # smallest shift first, so ties keep the glyph near home
+        moved = Image.new('L', big.size, 0)
+        moved.paste(big, (k, 0))
+        mask = moved.reduce(hi)
+        purity = stem_purity(mask, stems, k, mid, hi)
+        if k == 0:
+            before = purity
+        score = sum(purity) - SNAP_PENALTY * abs(k) / hi
+        if best is None or score > best[0] + 1e-9:
+            best = (score, k, mask, purity)
+    _, k, mask, after = best
+    cell_edge_clear(mask, ch)
+    return mask, k / hi, before, after
+
+
+def build_set(fonts, weight, px, chars, ss, snap=False, name=''):
+    """Return (cell_w, cell_h, ascent, pad, [(ch, mask, advance64)]). `snap` shifts each glyph sideways so its
+    stems sit on whole pixels (cell size and advances are those of the unshifted glyphs) and reports the effect."""
     chars = sorted(set(chars))
     probe = load_font(fonts, weight, px * 8)
     lo = hi = top = bot = 0
@@ -91,10 +206,24 @@ def build_set(fonts, weight, px, chars, ss):
     cell_h = ascent + int(math.ceil(bot)) + 2
     adv_font = load_font(fonts, weight, 2048)
     glyphs = []
+    if snap:
+        font_hi = load_font(fonts, weight, px * SNAP_HI)
+        xheight = -probe.getbbox('x', anchor='ls')[1] / 8
+        anchors = row_anchors(font_hi, px) if name in SNAP_ROWS else None
+        moved, before, after, farthest = 0, [], [], 0.
     for ch in chars:
-        mask = glyph_image(fonts, weight, px, ch, (cell_w, cell_h), (pad, ascent), ss)
+        if snap:
+            mask, shift, was, now = snapped_glyph(font_hi, ch, (cell_w, cell_h), (pad, ascent), xheight, anchors)
+            moved += shift != 0
+            before, after, farthest = before + was, after + now, max(farthest, abs(shift))
+        else:
+            mask = glyph_image(fonts, weight, px, ch, (cell_w, cell_h), (pad, ascent), ss)
         advance = adv_font.getlength(chr(ch)) / 2048 * px
         glyphs.append((ch, mask, int(round(advance * 64))))
+    if snap:
+        print(f'stem snap {weight} {px}: {moved} of {len(glyphs)} glyphs moved, at most {farthest:.2f} px; '
+              f'{len(after)} stems, mean purity {sum(before) / max(len(before), 1):.3f} -> '
+              f'{sum(after) / max(len(after), 1):.3f}')
     return cell_w, cell_h, ascent, pad, glyphs
 
 
@@ -124,7 +253,7 @@ def build_fonts(fonts: Path, ss: int):
     pages = {0: [], 1: []}
     meta = {}
     for name, page, weight, px, chars in SETS:
-        cell_w, cell_h, ascent, pad, glyphs = build_set(fonts, weight, px, chars, ss)
+        cell_w, cell_h, ascent, pad, glyphs = build_set(fonts, weight, px, chars, ss, name in SNAP_STEMS, name)
         pages[page].append((name, cell_w, cell_h, [g[1] for g in glyphs]))
         meta[name] = dict(page=page, size=px, cell_w=cell_w, cell_h=cell_h, ascent=ascent, pad=pad,
                           glyphs=[(g[0], g[2]) for g in glyphs], weight=weight)
@@ -773,7 +902,9 @@ def main():
         'sets': {n: {'page': m['page'], 'px': m['size'], 'weight': m['weight'], 'glyphs': len(m['glyphs']),
                      'cell': [m['cell_w'], m['cell_h']]} for n, m in meta.items()},
         'fallback': {'px': 24, 'glyphs': len(fb_meta)}, 'page_heights': heights,
-        'mask_atlas': list(sheet.size), 'supersample': args.supersample, 'runtime_font_files': False,
+        'mask_atlas': list(sheet.size), 'supersample': args.supersample,
+        'snap_stems': sorted(SNAP_STEMS), 'snap_rows': sorted(SNAP_ROWS),
+        'runtime_font_files': False,
     }
     (ROOT / 'assets/fonts/provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
     print('pages', heights, 'masks', sheet.size, 'sets', len(meta), 'fallback glyphs', len(fb_meta))
