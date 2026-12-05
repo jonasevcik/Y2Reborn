@@ -448,31 +448,44 @@ int rb_graphics_open(RbGraphics **out, const uint8_t *const font_pages[3],
       !eglInitialize(g->display, &major, &minor) ||
       !eglBindAPI(EGL_OPENGL_ES_API))
     goto fail;
-  const EGLint attrs[] = {EGL_SURFACE_TYPE,
-                          EGL_WINDOW_BIT,
-                          EGL_RENDERABLE_TYPE,
-                          EGL_OPENGL_ES2_BIT,
-                          EGL_RED_SIZE,
-                          8,
-                          EGL_GREEN_SIZE,
-                          8,
-                          EGL_BLUE_SIZE,
-                          8,
-                          EGL_DEPTH_SIZE,
-                          0,
-                          EGL_STENCIL_SIZE,
-                          0,
-                          EGL_NONE};
+  /* 4x multisampling smooths the edges of geometry that is not on whole
+   * pixels (Cover Flow's tilted covers and their reflections). The Mali-400
+   * keeps the samples in its tile memory and resolves them when a tile is
+   * written out, so frame times stay the same; without such a config, draw
+   * as before. */
+  const EGLint wanted[] = {4, 0};
   EGLConfig configs[64], config = NULL;
-  EGLint n;
-  if (!eglChooseConfig(g->display, attrs, configs, 64, &n))
-    goto fail;
-  for (int i = 0; i < n; i++) {
-    EGLint visual;
-    eglGetConfigAttrib(g->display, configs[i], EGL_NATIVE_VISUAL_ID, &visual);
-    if (visual == (EGLint)GBM_FORMAT_XRGB8888) {
-      config = configs[i];
-      break;
+  EGLint n, samples = 0;
+  for (int w = 0; w < 2 && !config; w++) {
+    const EGLint attrs[] = {EGL_SURFACE_TYPE,
+                            EGL_WINDOW_BIT,
+                            EGL_RENDERABLE_TYPE,
+                            EGL_OPENGL_ES2_BIT,
+                            EGL_RED_SIZE,
+                            8,
+                            EGL_GREEN_SIZE,
+                            8,
+                            EGL_BLUE_SIZE,
+                            8,
+                            EGL_DEPTH_SIZE,
+                            0,
+                            EGL_STENCIL_SIZE,
+                            0,
+                            EGL_SAMPLE_BUFFERS,
+                            wanted[w] ? 1 : 0,
+                            EGL_SAMPLES,
+                            wanted[w],
+                            EGL_NONE};
+    if (!eglChooseConfig(g->display, attrs, configs, 64, &n))
+      continue;
+    for (int i = 0; i < n; i++) {
+      EGLint visual;
+      eglGetConfigAttrib(g->display, configs[i], EGL_NATIVE_VISUAL_ID, &visual);
+      if (visual == (EGLint)GBM_FORMAT_XRGB8888) {
+        config = configs[i];
+        eglGetConfigAttrib(g->display, config, EGL_SAMPLES, &samples);
+        break;
+      }
     }
   }
   if (!config)
@@ -489,10 +502,10 @@ int rb_graphics_open(RbGraphics **out, const uint8_t *const font_pages[3],
     ret = -ENOTSUP;
     goto fail;
   }
-  snprintf(g->info, sizeof(g->info), "%s; EGL %s; %s; %s",
+  snprintf(g->info, sizeof(g->info), "%s; EGL %s; %s; %s; %dx MSAA",
            eglQueryString(g->display, EGL_VENDOR),
            eglQueryString(g->display, EGL_VERSION), renderer,
-           glGetString(GL_VERSION));
+           glGetString(GL_VERSION), samples);
   eglSwapInterval(g->display, 0);
   if (gl_setup(g, font_pages, font_heights, masks, mask_w, mask_h) < 0)
     goto fail;
