@@ -1,15 +1,19 @@
 //! FM radio: the MT6627 tuner of the Y2's connectivity chip (Y2Linux Beta 8).
 //!
 //! The kernel owns the chip (`/sys/devices/platform/18070000.connectivity/fm`:
-//! `power`, `frequency` in kHz, `signal`, `scan`, `state`); the tuner's sound
+//! `power`, `frequency` in kHz, `signal`, `scan`, `state`, and on newer kernels `rds`, `mono` and
+//! `band`); the tuner's sound
 //! arrives as the ALSA capture "Y2 FM Capture" (48 kHz stereo). Like internet
 //! radio, a [`Stream`] hands the decoder a pipe: `arecord` writes a streaming
 //! WAV into it, so FM plays through the same path as everything else (wired
 //! headphones or Bluetooth, volume, pause). The wired headphone cable is the
 //! aerial. Stations are found by the tuner's own quality decision (soft-mute
-//! tune); there is no RDS yet.
+//! tune). Station names and radio text are decoded in [`crate::rds`].
+use crate::rds;
+pub use reborn_core::mhz;
 use reborn_core::RadioStation;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -21,6 +25,8 @@ use std::time::Duration;
 /// Station addresses: `fm:98100` is 98.1 MHz.
 pub const SCHEME: &str = "fm:";
 pub const KHZ_MIN: u32 = 87_500;
+/// The lower limit of the wide band (Japan).
+pub const KHZ_MIN_WIDE: u32 = 76_000;
 pub const KHZ_MAX: u32 = 108_000;
 /// Scan raster (kHz). 100 kHz is the European/US grid of the stock Y2.
 pub const SCAN_STEP: u32 = 100;
@@ -58,22 +64,14 @@ impl Default for Paths {
 }
 
 fn khz_valid(khz: u32) -> bool {
-    (KHZ_MIN..=KHZ_MAX).contains(&khz) && khz.is_multiple_of(50)
+    (KHZ_MIN_WIDE..=KHZ_MAX).contains(&khz) && khz.is_multiple_of(50)
 }
 
-/// "98.1 MHz" (two decimals only on the 50 kHz raster: "98.15 MHz").
-pub fn mhz(khz: u32) -> String {
-    if khz.is_multiple_of(100) {
-        format!("{}.{} MHz", khz / 1000, khz % 1000 / 100)
-    } else {
-        format!("{}.{:02} MHz", khz / 1000, khz % 1000 / 10)
-    }
-}
-
-/// The FM station for a frequency, as the radio screens show it.
-pub fn station(khz: u32) -> RadioStation {
+/// The FM station for a frequency, as the radio screens show it: by the name it sent over RDS,
+/// else by its frequency.
+pub fn station(khz: u32, name: Option<&str>) -> RadioStation {
     RadioStation {
-        name: format!("FM {}", mhz(khz)),
+        name: name.map_or_else(|| format!("FM {}", mhz(khz)), str::to_owned),
         url: format!("{SCHEME}{khz}"),
         ..RadioStation::default()
     }
@@ -92,11 +90,29 @@ pub fn is_fm(url: &str) -> bool {
 }
 
 /// Saved scan result (`/data/reborn/state/fm.json`): the stations and whether
-/// a scan ever completed, so a player that receives nothing hides FM.
+/// a scan ever completed, so a player that receives nothing hides FM; also the
+/// names heard and the FM page's two choices. Older versions skip what they
+/// do not know.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
     pub scanned: bool,
     pub stations: Vec<u32>,
+    /// Station names heard over RDS, by kHz.
+    #[serde(default)]
+    pub names: BTreeMap<u32, String>,
+    /// Forced mono.
+    #[serde(default)]
+    pub mono: bool,
+    /// Search from 76 MHz.
+    #[serde(default)]
+    pub wide: bool,
+}
+
+impl Saved {
+    /// The station as lists show it: by its name once heard.
+    pub fn station(&self, khz: u32) -> RadioStation {
+        station(khz, self.names.get(&khz).map(String::as_str))
+    }
 }
 pub fn load(path: &Path) -> Saved {
     fs::read(path)
@@ -168,7 +184,40 @@ impl Paths {
                 "not an FM frequency",
             ));
         }
+        if khz < KHZ_MIN {
+            self.set_wide(true)?;
+        }
         self.write("frequency", &khz.to_string())
+    }
+    /// Whether the kernel has this control (older ones lack `rds`, `mono` and `band`).
+    pub fn has(&self, control: &str) -> bool {
+        self.sysfs.join(control).exists()
+    }
+    pub fn set_mono(&self, mono: bool) -> io::Result<()> {
+        if !self.has("mono") {
+            return Ok(());
+        }
+        self.write("mono", if mono { "1" } else { "0" })
+    }
+    pub fn set_wide(&self, wide: bool) -> io::Result<()> {
+        if !self.has("band") {
+            return Ok(());
+        }
+        let low = if wide { KHZ_MIN_WIDE } else { KHZ_MIN };
+        self.write("band", &low.to_string())
+    }
+    /// RDS reception on or off; the tuner must be on.
+    pub fn set_rds(&self, on: bool) -> io::Result<()> {
+        self.write("rds", if on { "1" } else { "0" })
+    }
+    /// The RDS groups the kernel holds for the station tuned now.
+    pub fn rds(&self) -> Vec<rds::Group> {
+        fs::read_to_string(self.sysfs.join("rds")).map_or_else(|_| vec![], |t| rds::parse(&t))
+    }
+    /// The frequency tuned now, in kHz.
+    pub fn frequency(&self) -> Option<u32> {
+        let text = fs::read_to_string(self.sysfs.join("frequency")).ok()?;
+        text.trim().parse().ok()
     }
     /// dBm and stereo of the station tuned now.
     pub fn signal(&self) -> Option<(i32, bool)> {
@@ -192,18 +241,17 @@ impl Paths {
             .and_then(|v| v.parse::<i32>().ok())
             .map(|v| v.clamp(0, 100) as u8)
     }
-    /// Search the band (blocks for the whole scan, ~10–30 s). The tuner is
-    /// switched on for it when needed and returned to its previous state.
-    pub fn scan(&self) -> io::Result<Vec<u32>> {
-        let was_on = self.powered();
-        self.power(true)?;
-        let result = self.write("scan", &SCAN_STEP.to_string()).and_then(|_| {
-            fs::read_to_string(self.sysfs.join("scan")).map(|text| parse_scan(&text))
-        });
-        if !was_on && active_streams() == 0 {
-            let _ = self.power(false);
-        }
-        result.map(|found| strongest(&found, SCAN_STEP))
+    /// Search the band (blocks for the whole scan, ~10–30 s). The search holds the tuner as a
+    /// stream does: else the power-off still pending from the station it stopped cuts it short.
+    pub fn scan(&self, wide: bool) -> io::Result<Vec<u32>> {
+        STREAMS.lock().unwrap_or_else(|e| e.into_inner()).0 += 1;
+        let result = self
+            .set_wide(wide)
+            .and_then(|_| self.power(true))
+            .and_then(|_| self.write("scan", &SCAN_STEP.to_string()))
+            .and_then(|_| fs::read_to_string(self.sysfs.join("scan")));
+        release(self);
+        result.map(|text| strongest(&parse_scan(&text), SCAN_STEP))
     }
     pub fn cancel_scan(&self) -> io::Result<()> {
         self.write("scan", "0")
@@ -243,10 +291,6 @@ fn parse_scan(text: &str) -> Vec<(u32, i32)> {
 
 /// Streams alive now, and a generation that a late power-off checks.
 static STREAMS: Mutex<(u64, u64)> = Mutex::new((0, 0));
-fn active_streams() -> u64 {
-    STREAMS.lock().map(|s| s.0).unwrap_or(0)
-}
-
 /// One FM station playing: the tuner on and tuned, `arecord` writing the
 /// tuner's sound as a WAV stream into the pipe the decoder reads.
 pub struct Stream {
@@ -327,7 +371,7 @@ impl Drop for Stream {
     }
 }
 
-/// One stream ended: switch the tuner off after a grace period unless
+/// A stream or a search ended: switch the tuner off after a grace period unless
 /// another stream started meanwhile.
 fn release(paths: &Paths) {
     let generation = {
@@ -402,11 +446,27 @@ mod tests {
         assert_eq!(mhz(98_100), "98.1 MHz");
         assert_eq!(mhz(87_500), "87.5 MHz");
         assert_eq!(mhz(104_450), "104.45 MHz");
-        let s = station(98_100);
+        let s = station(98_100, None);
         assert_eq!(s.name, "FM 98.1 MHz");
+        assert_eq!(s.fm_frequency(), None);
+        let named = station(98_100, Some("CHARLIE"));
+        assert_eq!(
+            (named.name.as_str(), named.key()),
+            ("CHARLIE", s.url.as_str())
+        );
+        assert_eq!(named.fm_frequency().as_deref(), Some("98.1 MHz"));
+        // The tile keeps the frequency under a name; an internet station's tile is its name.
+        assert_eq!(named.tile_name(), "FM 98.1 MHz");
+        let internet = RadioStation {
+            name: "Jazz".into(),
+            url: "https://x".into(),
+            ..RadioStation::default()
+        };
+        assert_eq!(internet.tile_name(), "Jazz");
         assert_eq!(station_khz(&s.url), Some(98_100));
         assert!(is_fm(&s.url) && !is_fm("https://x"));
-        assert_eq!(station_khz("fm:87400"), None);
+        assert_eq!(station_khz("fm:76000"), Some(76_000));
+        assert_eq!(station_khz("fm:75950"), None);
         assert_eq!(station_khz("fm:98120"), None);
         assert_eq!(station_khz("fm:108050"), None);
         assert_eq!(station_khz("fm:abc"), None);
@@ -451,6 +511,9 @@ mod tests {
             &Saved {
                 scanned: true,
                 stations: vec![98_100, 98_100, 1, 104_400],
+                names: [(98_100, "CHARLIE".to_owned())].into(),
+                mono: true,
+                ..Saved::default()
             },
         )
         .unwrap();
@@ -458,9 +521,38 @@ mod tests {
             load(&path),
             Saved {
                 scanned: true,
-                stations: vec![98_100, 104_400]
+                stations: vec![98_100, 104_400],
+                names: [(98_100, "CHARLIE".to_owned())].into(),
+                mono: true,
+                wide: false,
             }
         );
+        // A file from before the names and choices, and one an older version wrote back.
+        fs::write(&path, r#"{"scanned":true,"stations":[98100]}"#).unwrap();
+        assert!(load(&path).names.is_empty() && !load(&path).mono);
+    }
+
+    #[test]
+    fn newer_controls_are_used_only_when_the_kernel_has_them() {
+        let dir = tempdir("controls");
+        let p = fake(dir.path());
+        p.set_mono(true).unwrap();
+        p.set_wide(true).unwrap();
+        p.tune(80_000).unwrap();
+        assert!(!p.has("mono") && !p.has("band"));
+        assert!(p.rds().is_empty());
+        for control in ["mono", "band", "rds"] {
+            fs::write(p.sysfs.join(control), "").unwrap();
+        }
+        p.set_mono(true).unwrap();
+        p.tune(80_000).unwrap();
+        assert_eq!(fs::read_to_string(p.sysfs.join("mono")).unwrap(), "1");
+        assert_eq!(fs::read_to_string(p.sysfs.join("band")).unwrap(), "76000");
+        assert_eq!(p.frequency(), Some(80_000));
+        p.set_wide(false).unwrap();
+        assert_eq!(fs::read_to_string(p.sysfs.join("band")).unwrap(), "87500");
+        fs::write(p.sysfs.join("rds"), "7 2201 0408 e0cd 5261 f\n").unwrap();
+        assert_eq!(p.rds()[0].blocks[3], 0x5261);
     }
 
     #[test]
@@ -504,6 +596,25 @@ mod tests {
         drop(file);
         drop(stream);
         assert_eq!(fs::read_to_string(p.sysfs.join("power")).unwrap(), "1"); // grace
+
+        // A search right after: the power-off still pending must not cut it. A pipe stands in for
+        // the scan file, so the search lasts until its step is read.
+        let scan = p.sysfs.join("scan");
+        let _ = fs::remove_file(&scan);
+        assert!(Command::new("mkfifo")
+            .arg(&scan)
+            .status()
+            .unwrap()
+            .success());
+        let searching = {
+            let p = p.clone();
+            std::thread::spawn(move || p.scan(false))
+        };
+        std::thread::sleep(POWER_GRACE + Duration::from_millis(400));
+        assert_eq!(fs::read_to_string(p.sysfs.join("power")).unwrap(), "1");
+        assert_eq!(fs::read_to_string(&scan).unwrap(), "100");
+        fs::write(&scan, "").unwrap();
+        assert!(searching.join().unwrap().unwrap().is_empty());
         std::thread::sleep(POWER_GRACE + Duration::from_millis(400));
         assert_eq!(fs::read_to_string(p.sysfs.join("power")).unwrap(), "0");
         assert!(Stream::start_with(p.clone(), "https://x").is_err());

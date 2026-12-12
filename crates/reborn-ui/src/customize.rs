@@ -16,6 +16,8 @@ use reborn_core::{
 pub(crate) const BROWSING: &str = "browsing";
 /// Buttons' filter before Beta 9.3.29 (Wheel & Buttons): a saved session still opens it.
 pub(crate) const WHEEL: &str = "wheel";
+/// FM Tuner (opened from the FM station list): Search Again, Mono and the wide band.
+pub(crate) const FM_TUNER: &str = "fm_tuner";
 /// A picker's filter, and its rows' keys: "choose:<setting>", "set:<setting>:<index>".
 const CHOOSE: &str = "choose:";
 const SET: &str = "set:";
@@ -31,6 +33,9 @@ pub(crate) fn page(ui: &Ui, m: &AppModel) -> Page {
     }
     if filter == crate::fast_scrolling::FAST_SCROLLING {
         return crate::fast_scrolling::rows(m);
+    }
+    if filter == FM_TUNER {
+        return crate::pages::fm_tuner(ui);
     }
     let rows = match filter {
         BROWSING => vec![
@@ -99,6 +104,7 @@ pub(crate) fn title(filter: &str) -> String {
     match filter {
         BROWSING => "Browsing",
         crate::fast_scrolling::FAST_SCROLLING => "Fast Scrolling",
+        FM_TUNER => "FM Tuner",
         f => f
             .strip_prefix(CHOOSE)
             .and_then(|setting| choices(&AppModel::default(), setting))

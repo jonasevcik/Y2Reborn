@@ -858,7 +858,7 @@ pub fn station_logo(
         }
         ui.want_logo(key, &station.favicon);
     }
-    initials_tile(c, &station.name, x, y, size);
+    initials_tile(c, &station.tile_name(), x, y, size);
 }
 
 /// A station without a logo: its initials on a tile tinted from its name.

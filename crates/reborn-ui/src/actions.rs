@@ -856,6 +856,9 @@ impl Ui {
             Screen::Radio | Screen::RadioStations | Screen::RadioCategories | Screen::RadioInfo => {
                 return self.radio_select(m, key)
             }
+            Screen::Customize if m.navigation.filter == crate::customize::FM_TUNER => {
+                return self.radio_select(m, key)
+            }
             _ => {}
         }
         Effect::None

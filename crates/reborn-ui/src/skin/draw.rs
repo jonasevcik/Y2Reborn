@@ -1332,7 +1332,8 @@ fn element(c: &mut Canvas, s: &Scene, el: &El, ox: f32, oy: f32, row: Option<&Ro
                         }
                     } else if let Some(t) = s.m.current().filter(|t| t.is_radio()) {
                         // A station without its logo (yet): its initials.
-                        components::initials_tile(c, crate::track_title(t), b.x, b.y, b.w);
+                        let name = crate::views_playing::station_tile_name(s.ui, t);
+                        components::initials_tile(c, &name, b.x, b.y, b.w);
                     } else if let Some(src) = s.skin.no_cover {
                         // The skin's own picture for a song without a cover (#164).
                         picture(c, src, None, b, tint);

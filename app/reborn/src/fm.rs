@@ -3,17 +3,22 @@
 //! The tuner sits in the radio chip (`reborn_platform::fm`); its sound arrives as a capture stream
 //! through the decoder like any station, so the queue, the outputs and Now Playing treat an FM
 //! station as a radio station whose address is `fm:<kHz>`. This file is what the Radio screens need
-//! around it: whether FM shows at all, the saved stations, the search over the band and the
-//! Stereo/Mono line of Now Playing. Its state lives beside the runtime (as the film player's does)
+//! around it: whether FM shows at all, the saved stations, the search over the band, the FM page's
+//! choices, the Stereo/Mono line of Now Playing and the names and radio text of RDS. Its state lives beside the runtime (as the film player's does)
 //! so that a player without a tuner pays nothing for it.
 use crate::*;
 use reborn_platform::fm::{self, Availability};
+use reborn_platform::rds;
 use reborn_ui::FmView;
 use std::cell::RefCell;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 /// How often the tuner is asked (its signal line is a command to the chip).
 const EVERY: Duration = Duration::from_secs(2);
+/// How often the received RDS groups are collected (the kernel holds about five seconds of them).
+const RDS_EVERY: Duration = Duration::from_secs(1);
+/// RDS is switched on again after this long without a group: a tuner that was off forgot it.
+const RDS_SILENCE: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 struct State {
@@ -22,11 +27,96 @@ struct State {
     saved: Option<fm::Saved>,
     /// A search running in its worker, and where its answer arrives.
     search: Option<Receiver<Result<Vec<u32>, String>>>,
+    /// The kernel has begun the running search: its progress is this search's, not the 100 % the
+    /// one before left (it resets the count only when the scan itself starts, after the tuner is
+    /// powered up, a few seconds in).
+    scanning: bool,
     checked: Option<Instant>,
+    /// RDS of the station playing, while it is received.
+    rds: Option<Rds>,
+}
+
+struct Rds {
+    khz: u32,
+    decoder: rds::Decoder,
+    /// When the last group came, or RDS was last switched on.
+    heard: Instant,
+    read: Instant,
+    /// The first collection is passed over: it may still hold the station before.
+    first: bool,
+}
+
+/// Percent of the running search. Until the kernel reports less than 100 the count is still the
+/// last search's, and counts as 0.
+fn search_progress(state: &mut State) -> u8 {
+    let raw = state.paths.progress().unwrap_or(0);
+    state.scanning |= raw < 100;
+    if state.scanning {
+        raw
+    } else {
+        0
+    }
+}
+
+/// The saved stations, read when first needed; the tuner then gets the sound choice.
+fn saved<'a>(state: &'a mut State, file: &Path) -> &'a mut fm::Saved {
+    let paths = &state.paths;
+    state.saved.get_or_insert_with(|| {
+        let saved = fm::load(file);
+        if saved.mono {
+            let _ = paths.set_mono(true);
+        }
+        saved
+    })
 }
 
 thread_local! {
     static FM: RefCell<State> = RefCell::new(State::default());
+}
+
+/// Switch RDS on for the station and take in what arrived: its name and text, if either is known.
+fn collect_rds(
+    state: &mut State,
+    file: &Path,
+    khz: u32,
+) -> Option<(u32, Option<String>, Option<String>)> {
+    // The decoder starts once the tuner is on that station.
+    if state.rds.as_ref().is_none_or(|r| r.khz != khz) {
+        state.rds = None;
+        if state.paths.frequency() != Some(khz) || state.paths.set_rds(true).is_err() {
+            return None;
+        }
+        let known = saved(state, file).names.get(&khz).cloned();
+        let now = Instant::now();
+        state.rds = Some(Rds {
+            khz,
+            decoder: rds::Decoder::knowing(known.as_deref()),
+            heard: now,
+            read: now,
+            first: true,
+        });
+        return Some((khz, known, None));
+    }
+    let paths = &state.paths;
+    let rds = state.rds.as_mut()?;
+    if rds.read.elapsed() < RDS_EVERY {
+        return None;
+    }
+    rds.read = Instant::now();
+    let groups = paths.rds();
+    if std::mem::take(&mut rds.first) {
+        rds.decoder.skip(&groups);
+        return None;
+    }
+    if rds.decoder.feed(&groups) {
+        rds.heard = Instant::now();
+    } else if rds.heard.elapsed() >= RDS_SILENCE {
+        rds.heard = Instant::now();
+        let _ = paths.set_rds(true);
+    }
+    let name = rds.decoder.name().map(str::to_owned);
+    let text = rds.decoder.text().map(str::to_owned);
+    Some((khz, name, text))
 }
 
 impl Runtime {
@@ -43,26 +133,63 @@ impl Runtime {
         FM.with_borrow_mut(|state| {
             if state.search.is_some() {
                 return FmView::Scanning {
-                    progress: state.paths.progress().unwrap_or(0),
+                    progress: search_progress(state),
                 };
             }
-            let saved = state.saved.get_or_insert_with(|| fm::load(&file));
+            let scanned = saved(state, &file).scanned;
+            let found = state.saved.as_ref().map_or(0, |s| s.stations.len());
             match state.paths.availability() {
                 Availability::NoTuner => FmView::Hidden,
                 Availability::NeedsFirmware => FmView::NeedsFirmware,
-                Availability::Ready if !saved.scanned => FmView::NotScanned,
-                Availability::Ready => FmView::Ready {
-                    stations: saved.stations.len(),
-                },
+                Availability::Ready if !scanned => FmView::NotScanned,
+                Availability::Ready => FmView::Ready { stations: found },
             }
         })
     }
 
-    fn fm_stations(&self) -> Vec<reborn_core::RadioStation> {
-        FM.with_borrow(|state| {
-            let stations = state.saved.iter().flat_map(|saved| &saved.stations);
-            stations.map(|&khz| fm::station(khz)).collect()
+    pub(crate) fn fm_stations(&mut self) -> Vec<reborn_core::RadioStation> {
+        let file = self.fm_file();
+        FM.with_borrow_mut(|state| {
+            let saved = saved(state, &file);
+            saved.stations.iter().map(|&k| saved.station(k)).collect()
         })
+    }
+
+    /// A finished search shows the list from its first station: the page it replaced had focus on
+    /// its Stop row, and the list's first row is the tuner's.
+    fn fm_list_focus(&mut self) {
+        if self.model.screen == reborn_core::Screen::RadioStations
+            && self.model.navigation.focus == 0
+            && !self.ui.radio.stations.is_empty()
+        {
+            self.model.navigation.focus = 1;
+        }
+    }
+
+    /// The FM page's choices as the tuner offers them.
+    fn fm_choices(&mut self) {
+        let file = self.fm_file();
+        let (mono, wide) = FM.with_borrow_mut(|state| {
+            let (mono, wide) = (saved(state, &file).mono, saved(state, &file).wide);
+            (
+                state.paths.has("mono").then_some(mono),
+                state.paths.has("band").then_some(wide),
+            )
+        });
+        self.ui.radio.fm_mono = mono;
+        self.ui.radio.fm_wide = wide;
+        self.dirty.mark_render();
+    }
+
+    /// Change what `state/fm.json` holds and write it.
+    fn fm_save(&mut self, change: impl FnOnce(&mut fm::Saved)) -> Result<(), String> {
+        let file = self.fm_file();
+        FM.with_borrow_mut(|state| {
+            let saved = saved(state, &file);
+            change(saved);
+            fm::save(&file, saved)
+        })
+        .map_err(|e| format!("Couldn't save FM settings: {e}"))
     }
 
     /// The FM requests of the Radio screens.
@@ -71,15 +198,32 @@ impl Runtime {
         match request {
             RadioRequest::FmScan => self.fm_search()?,
             RadioRequest::FmShow(on) => self.set_fm_radio(on),
+            RadioRequest::FmMono(mono) => {
+                FM.with_borrow(|state| state.paths.set_mono(mono))
+                    .map_err(|e| format!("Couldn't change the FM sound: {e}"))?;
+                self.fm_save(|saved| saved.mono = mono)?;
+                self.fm_choices();
+            }
+            RadioRequest::FmBand(wide) => {
+                self.fm_save(|saved| saved.wide = wide)?;
+                self.fm_choices();
+                self.ui.flash("Search Again to list this band");
+            }
             RadioRequest::FmCancel => {
                 let _ = FM.with_borrow(|state| state.paths.cancel_scan());
             }
             _ => {
                 self.ui.radio.fm = self.fm_view();
+                self.fm_choices();
                 let stations = self.fm_stations();
                 self.ui.radio.set_stations_in_order(stations);
                 self.ui.radio.loading = false;
                 self.ui.radio.error = None;
+                // The list opens on the first station below the tuner's row; a list without
+                // stations has other rows there (Hide FM Radio), so focus stays on the first.
+                if self.model.screen == reborn_core::Screen::RadioStations {
+                    self.model.navigation.focus = usize::from(!self.ui.radio.stations.is_empty());
+                }
             }
         }
         Ok(())
@@ -108,18 +252,23 @@ impl Runtime {
             self.model.playback = PlaybackState::Stopped;
         }
         let (answer, done) = channel();
-        let paths = FM.with_borrow(|state| state.paths.clone());
+        let file = self.fm_file();
+        let (paths, wide) =
+            FM.with_borrow_mut(|state| (state.paths.clone(), saved(state, &file).wide));
         std::thread::Builder::new()
             .name("fm-search".into())
             .spawn(move || {
-                let result = paths.scan().map_err(|e| match e.raw_os_error() {
+                let result = paths.scan(wide).map_err(|e| match e.raw_os_error() {
                     Some(125) => "Search stopped".to_owned(), // ECANCELED
                     _ => format!("FM search failed: {e}"),
                 });
                 let _ = answer.send(result);
             })
             .map_err(|e| e.to_string())?;
-        FM.with_borrow_mut(|state| state.search = Some(done));
+        FM.with_borrow_mut(|state| {
+            state.search = Some(done);
+            state.scanning = false;
+        });
         self.ui.radio.fm = self.fm_view();
         let fields = json!({});
         self.log.emit(
@@ -148,14 +297,14 @@ impl Runtime {
                 if stations.is_empty() {
                     self.ui.flash("No FM stations found here");
                 }
-                let saved = fm::Saved {
-                    scanned: true,
-                    stations,
-                };
-                if let Err(e) = fm::save(&self.fm_file(), &saved) {
-                    self.ui.flash(format!("Couldn't save FM stations: {e}"));
+                // The names and choices stay: only the search result is new.
+                let found = self.fm_save(|saved| {
+                    saved.scanned = true;
+                    saved.stations = stations;
+                });
+                if let Err(e) = found {
+                    self.ui.flash(e);
                 }
-                FM.with_borrow_mut(|state| state.saved = Some(saved));
             }
             Err(error) => {
                 let fields = json!({"error": error});
@@ -174,6 +323,7 @@ impl Runtime {
         if self.ui.radio.last_request == Some(reborn_core::RadioRequest::Fm) {
             let stations = self.fm_stations();
             self.ui.radio.set_stations_in_order(stations);
+            self.fm_list_focus();
         }
         self.dirty.mark_render();
     }
@@ -209,16 +359,24 @@ impl Runtime {
             }
         }
         let playing = self.model.current().filter(|t| t.is_radio());
-        let Some(khz) = playing.and_then(|t| fm::station_khz(&t.path.to_string_lossy())) else {
+        let khz = playing.and_then(|t| fm::station_khz(&t.path.to_string_lossy()));
+        self.rds_tick(khz);
+        let Some(khz) = khz else {
             return false;
         };
         if self.ui.radio.now.is_none() {
-            self.ui.radio.now = Some(fm::station(khz));
+            let file = self.fm_file();
+            let station = FM.with_borrow_mut(|state| saved(state, &file).station(khz));
+            self.ui.radio.now = Some(station);
         }
         if !due && self.radio_live.is_some() {
             return true;
         }
-        let signal = FM.with_borrow(|state| state.paths.signal());
+        // The tuner answers only after a search: asking during one stalls the screen for all of it.
+        let signal = FM.with_borrow(|state| match state.search {
+            Some(_) => None,
+            None => state.paths.signal(),
+        });
         let line = match (self.model.playback, signal) {
             (PlaybackState::Playing, Some((_, true))) => "Stereo",
             (PlaybackState::Playing, Some((_, false))) => "Mono",
@@ -233,5 +391,192 @@ impl Runtime {
             self.dirty.mark_render();
         }
         true
+    }
+
+    /// RDS while an FM station is heard with the screen on (it keeps the chip talking, so not in
+    /// the dark): collect the groups, show the text, remember the name.
+    fn rds_tick(&mut self, playing: Option<u32>) {
+        let wanted = playing.filter(|_| {
+            self.model.playback == PlaybackState::Playing
+                && !self.model.screen_off
+                && FM.with_borrow(|state| state.search.is_none() && state.paths.has("rds"))
+        });
+        let wanted = wanted.map(|khz| (khz, self.fm_file()));
+        let heard = FM.with_borrow_mut(|state| match wanted {
+            Some((khz, file)) => collect_rds(state, &file, khz),
+            None => {
+                // A search drops RDS itself, and holds the tuner until it ends.
+                if state.rds.take().is_some() && state.search.is_none() {
+                    let _ = state.paths.set_rds(false);
+                }
+                None
+            }
+        });
+        // The last text stays while the screen is off or the radio is paused; another station
+        // starts without one (play_radio).
+        if playing.is_none() {
+            self.ui.radio.fm_text = None;
+        }
+        let Some((khz, name, text)) = heard else {
+            return;
+        };
+        if let Some(name) = name {
+            self.fm_name(khz, &name);
+        }
+        if text.is_some() && self.ui.radio.fm_text != text {
+            self.ui.radio.fm_text = text;
+            self.dirty.mark_render();
+        }
+    }
+
+    /// A station told its name: remember it, and show it wherever the station stands.
+    fn fm_name(&mut self, khz: u32, name: &str) {
+        let station = fm::station(khz, Some(name));
+        let known = FM.with_borrow(|state| {
+            let names = state.saved.as_ref().map(|s| &s.names);
+            names.is_some_and(|n| n.get(&khz).is_some_and(|n| n == name))
+        });
+        if !known {
+            let saved = self.fm_save(|saved| {
+                saved.names.insert(khz, name.to_owned());
+            });
+            if let Err(e) = saved {
+                self.ui.flash(e);
+            }
+        }
+        let url = station.url.clone();
+        let rename = |s: &mut reborn_core::RadioStation| {
+            let old = s.url == url && s.name != station.name;
+            if old {
+                s.name.clone_from(&station.name);
+            }
+            old
+        };
+        let position = self.model.queue_position;
+        if let Some(track) = self.model.queue.get_mut(position) {
+            if track.path.to_string_lossy() == url && track.title != station.name {
+                track.title.clone_from(&station.name);
+                self.dirty.mark_render();
+            }
+        }
+        let mut shown = self.ui.radio.now.as_mut().is_some_and(rename);
+        shown |= self.radio_current.as_mut().is_some_and(rename);
+        for list in [&mut self.ui.radio.stations, &mut self.radio_list] {
+            for s in list {
+                shown |= rename(s);
+            }
+        }
+        let favorites = self.radio_favorites.iter_mut();
+        if favorites.map(rename).fold(false, |a, b| a | b) {
+            let file = self.root.join("state/radio.json");
+            if let Err(e) = reborn_platform::radio::save_favorites(&file, &self.radio_favorites) {
+                self.ui.flash(format!("Couldn't save favorites: {e}"));
+            }
+            shown = true;
+        }
+        if shown {
+            self.dirty.mark_render();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tuner interface of plain files, on 98.1 MHz.
+    fn tuner(name: &str) -> (PathBuf, State) {
+        let root = std::env::temp_dir().join(format!("reborn-rds-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("fm")).expect("temporary directory");
+        let state = State {
+            paths: fm::Paths {
+                sysfs: root.join("fm"),
+                ..fm::Paths::default()
+            },
+            ..State::default()
+        };
+        std::fs::write(state.paths.sysfs.join("frequency"), "98100\n").expect("frequency");
+        std::fs::write(state.paths.sysfs.join("rds"), "").expect("rds");
+        (root, state)
+    }
+
+    /// `fm/rds` lines naming a station, numbered from `from`.
+    fn named(name: &[u8; 8], from: u32) -> String {
+        (0..16)
+            .map(|i| {
+                let at = i % 4;
+                let (a, b) = (name[at as usize * 2], name[at as usize * 2 + 1]);
+                format!("{} 2201 {at:04x} 0000 {a:02x}{b:02x} f\n", from + i)
+            })
+            .collect()
+    }
+
+    /// The next collection, as if its second had passed.
+    fn collect(state: &mut State, file: &Path) -> Option<(u32, Option<String>, Option<String>)> {
+        if let Some(rds) = state.rds.as_mut() {
+            rds.read -= RDS_EVERY;
+        }
+        collect_rds(state, file, 98_100)
+    }
+
+    #[test]
+    fn a_second_search_does_not_start_at_the_100_percent_of_the_first() {
+        let (root, mut state) = tuner("progress");
+        fn line(state: &State, percent: u32) {
+            std::fs::write(
+                state.paths.sysfs.join("state"),
+                format!("powered=1 lost=0 khz=98100 chip=6627 progress={percent} error=0\n"),
+            )
+            .expect("state");
+        }
+        // The first search's end is still there while the tuner powers up.
+        line(&state, 100);
+        state.search = Some(std::sync::mpsc::channel().1);
+        assert_eq!(search_progress(&mut state), 0);
+        assert_eq!(search_progress(&mut state), 0);
+        // The scan begins: its count is shown, and its real end too.
+        line(&state, 0);
+        assert_eq!(search_progress(&mut state), 0);
+        line(&state, 40);
+        assert_eq!(search_progress(&mut state), 40);
+        line(&state, 100);
+        assert_eq!(search_progress(&mut state), 100);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rds_waits_for_the_tuner_and_passes_over_the_station_before() {
+        let (root, mut state) = tuner("before");
+        let file = root.join("fm.json");
+        let rds = state.paths.sysfs.join("rds");
+        std::fs::write(state.paths.sysfs.join("frequency"), "90400\n").expect("frequency");
+        assert_eq!(collect(&mut state, &file), None);
+        assert!(state.rds.is_none());
+        std::fs::write(state.paths.sysfs.join("frequency"), "98100\n").expect("frequency");
+        assert_eq!(collect(&mut state, &file), Some((98_100, None, None)));
+        assert_eq!(std::fs::read_to_string(&rds).expect("rds"), "1");
+        // What the kernel still holds at the first collection is not this station's for certain.
+        std::fs::write(&rds, named(b"BEFORE  ", 0)).expect("rds");
+        assert_eq!(collect(&mut state, &file), None);
+        assert_eq!(collect(&mut state, &file), Some((98_100, None, None)));
+        std::fs::write(&rds, named(b"STATION ", 16)).expect("rds");
+        let heard = collect(&mut state, &file).and_then(|h| h.1);
+        assert_eq!(heard.as_deref(), Some("STATION"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_name_heard_before_is_there_at_once() {
+        let (root, mut state) = tuner("known");
+        let file = root.join("fm.json");
+        let saved = fm::Saved {
+            names: [(98_100, "CHARLIE".to_owned())].into(),
+            ..fm::Saved::default()
+        };
+        fm::save(&file, &saved).expect("saved");
+        let first = collect(&mut state, &file).and_then(|h| h.1);
+        assert_eq!(first.as_deref(), Some("CHARLIE"));
+        let _ = std::fs::remove_dir_all(root);
     }
 }
