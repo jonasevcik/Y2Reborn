@@ -81,6 +81,7 @@ fn case(
 /// pages after them.
 pub fn fm_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Setup)> {
     let mut cases = fm_pages(at);
+    cases.extend(fm_logo_cases(at));
     cases.extend(share_cases(at));
     cases
 }
@@ -203,6 +204,49 @@ fn fm_pages(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Se
     ]
 }
 
+/// FM stations whose broadcaster has a logo (made up here, not a real one).
+fn fm_logo_cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Setup)> {
+    use reborn_core::RadioRequest::Fm;
+    use reborn_ui::FmView;
+    vec![
+        // The same list with logos (made up here) for the stations whose broadcaster has one: the
+        // frequency moves from the tile to the line below the name.
+        case(
+            "68i-fm-stations-with-logos",
+            at(Screen::RadioStations, "FM Radio"),
+            |ui, m| {
+                ui.radio.fm = FmView::Ready { stations: 4 };
+                ui.radio.last_request = Some(Fm);
+                let mut stations = fm_found();
+                stations[0].favicon = "preview-logo:alpha".into();
+                stations[1].favicon = "preview-logo:bravo".into();
+                ui.radio.set_stations_in_order(stations.clone());
+                ui.radio.now = Some(stations.remove(1));
+                ui.radio.fm_mono = Some(false);
+                ui.radio.fm_wide = Some(false);
+                m.navigation.focus = 2;
+            },
+        ),
+        case(
+            "68j-fm-now-playing-logo",
+            at(Screen::NowPlaying, ""),
+            |ui, m| {
+                let mut station = fm_found().remove(2);
+                station.favicon = "preview-logo:charlie".into();
+                let mut track = reborn_core::Track::radio(&station);
+                track.artist = "Stereo".into();
+                let _ = m.replace_queue(vec![track], 0);
+                ui.radio.now = Some(station);
+                ui.radio.fm_text =
+                    Some("CHARLIE Radio - Music from all over the world - all day long".into());
+                m.position_ms = 74_000;
+                m.playback = reborn_core::PlaybackState::Playing;
+            },
+        ),
+    ]
+}
+
+/// Three stations known by their RDS names and one by its frequency.
 fn fm_found() -> Vec<reborn_core::RadioStation> {
     [
         (92_600, Some("ALPHA")),
