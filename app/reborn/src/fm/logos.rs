@@ -58,8 +58,9 @@ fn country_codes(saved: &fm::Saved, pi: u16, own: Option<u8>) -> Vec<u8> {
     codes
 }
 
-/// The station's broadcaster is to be asked: it has a code and no logo, nobody asked lately, and
-/// the owner has not put a picture of their own there.
+/// The station's broadcaster is to be asked: it has a code, nobody asked for the interval of its
+/// answer (3 days without a logo, a month with one), and the owner has not put a picture of their
+/// own there.
 fn lookup_due(saved: &fm::Saved, khz: u32, now: u64) -> Option<u16> {
     let id = saved.ids.get(&khz)?;
     (id.wants_lookup(now) && !saved.own.contains_key(&khz)).then_some(id.pi)
@@ -79,12 +80,16 @@ fn lookup_done(
     match found {
         Ok(Found::Logo(url, ecc)) => {
             id.logo = Some(url.clone());
-            id.tried = 0;
+            id.tried = now.max(1);
             saved.ecc.insert((pi >> 12) as u8, *ecc);
         }
+        // A logo already held stays: a broadcaster whose information is empty for a day is not a
+        // station without a logo. It is asked again when its interval is up.
         Ok(Found::NoLogo | Found::Unknown) => id.tried = now.max(1),
-        // The network failed: soon again, not in days.
-        Err(_) => id.tried = now.saturating_sub(fm::LOGO_RETRY_SECONDS) + NETWORK_RETRY_SECONDS,
+        // The network failed: soon again, not in days or weeks.
+        Err(_) => {
+            id.tried = now.saturating_sub(id.retry_interval()) + NETWORK_RETRY_SECONDS;
+        }
     }
     true
 }
@@ -347,6 +352,43 @@ mod tests {
         assert!(lookup_done(&mut saved, 97_600, 0x5b21, &found, now));
         assert_eq!(saved.station(97_600).favicon, "https://x/a.png");
         assert_eq!(saved.ecc[&5], 0xa3);
-        assert_eq!(lookup_due(&saved, 97_600, now + 99 * 24 * 3600), None);
+    }
+
+    #[test]
+    fn a_logo_found_is_asked_again_after_a_month_and_kept_unless_the_broadcaster_names_another() {
+        let day = 24 * 3600;
+        let now = 5_000_000;
+        let mut saved = saved(97_600, 0x5b21);
+        let found = Ok(Found::Logo("https://x/a.png".into(), 0xa3));
+        assert!(lookup_done(&mut saved, 97_600, 0x5b21, &found, now));
+        assert_eq!(lookup_due(&saved, 97_600, now + 29 * day), None);
+        assert_eq!(lookup_due(&saved, 97_600, now + 30 * day), Some(0x5b21));
+        // The broadcaster has nothing to say, or is not registered any more: the logo stays,
+        // and it is a month until the next question.
+        for none in [Ok(Found::NoLogo), Ok(Found::Unknown)] {
+            let later = now + 31 * day;
+            assert!(lookup_done(&mut saved, 97_600, 0x5b21, &none, later));
+            assert_eq!(saved.station(97_600).favicon, "https://x/a.png");
+            assert_eq!(lookup_due(&saved, 97_600, later + 29 * day), None);
+            assert_eq!(lookup_due(&saved, 97_600, later + 30 * day), Some(0x5b21));
+        }
+        // The network is down for the question: the logo stays, and it is tried again in minutes.
+        let later = now + 100 * day;
+        let down = Err("the name server did not answer".to_owned());
+        assert!(lookup_done(&mut saved, 97_600, 0x5b21, &down, later));
+        assert_eq!(saved.station(97_600).favicon, "https://x/a.png");
+        assert_eq!(lookup_due(&saved, 97_600, later + 5 * 60), None);
+        assert_eq!(lookup_due(&saved, 97_600, later + 11 * 60), Some(0x5b21));
+        // A moved logo is the new address.
+        let moved = Ok(Found::Logo("https://x/b.png".into(), 0xa3));
+        assert!(lookup_done(
+            &mut saved,
+            97_600,
+            0x5b21,
+            &moved,
+            later + 11 * 60
+        ));
+        assert_eq!(saved.station(97_600).favicon, "https://x/b.png");
+        assert_eq!(lookup_due(&saved, 97_600, later + 12 * 60), None);
     }
 }
