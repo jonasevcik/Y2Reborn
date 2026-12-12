@@ -28,6 +28,7 @@ fn seconds_now() -> u64 {
 fn note_code(saved: &mut fm::Saved, khz: u32, pi: u16, ecc: Option<u8>) -> bool {
     let mut changed = false;
     if saved.ids.get(&khz).is_none_or(|id| id.pi != pi) {
+        saved.programme.remove(&khz);
         saved.ids.insert(
             khz,
             StationId {
@@ -60,10 +61,12 @@ fn country_codes(saved: &fm::Saved, pi: u16, own: Option<u8>) -> Vec<u8> {
 
 /// The station's broadcaster is to be asked: it has a code, nobody asked for the interval of its
 /// answer (3 days without a logo, a month with one), and the owner has not put a picture of their
-/// own there.
+/// own there. (With their picture the broadcaster is asked once, for what it says about the
+/// station, and not again: its words may be a month old, the owner's picture is not asked about.)
 fn lookup_due(saved: &fm::Saved, khz: u32, now: u64) -> Option<u16> {
     let id = saved.ids.get(&khz)?;
-    (id.wants_lookup(now) && !saved.own.contains_key(&khz)).then_some(id.pi)
+    let own = saved.own.contains_key(&khz) && id.about.is_some();
+    (id.wants_lookup(now) && !own).then_some(id.pi)
 }
 
 /// Keep what a lookup found. The station may have changed under it: only its own code counts.
@@ -78,14 +81,21 @@ fn lookup_done(
         return false;
     };
     match found {
-        Ok(Found::Logo(url, ecc)) => {
-            id.logo = Some(url.clone());
+        Ok(Found::Station(service, ecc)) => {
+            // A logo already held stays when the broadcaster has none for the station today.
+            if service.logo.is_some() {
+                id.logo.clone_from(&service.logo);
+            }
+            id.about = Some(service.about.clone());
             id.tried = now.max(1);
             saved.ecc.insert((pi >> 12) as u8, *ecc);
         }
         // A logo already held stays: a broadcaster whose information is empty for a day is not a
         // station without a logo. It is asked again when its interval is up.
-        Ok(Found::NoLogo | Found::Unknown) => id.tried = now.max(1),
+        Ok(Found::Empty | Found::Unknown) => {
+            id.about.get_or_insert_with(Default::default);
+            id.tried = now.max(1);
+        }
         // The network failed: soon again, not in days or weeks.
         Err(_) => {
             id.tried = now.saturating_sub(id.retry_interval()) + NETWORK_RETRY_SECONDS;
@@ -117,7 +127,7 @@ impl Runtime {
             changed
         });
         if changed {
-            self.fm_show_logos();
+            self.fm_show_facts();
         }
         changed
     }
@@ -142,7 +152,7 @@ impl Runtime {
             Some(fm::station_khz(&now.url) == Some(khz) && now.favicon != logo)
         });
         if changed || stale == Some(true) {
-            self.fm_show_logos();
+            self.fm_show_facts();
         }
         let now = seconds_now();
         let start = FM.with_borrow(|state| {
@@ -160,7 +170,7 @@ impl Runtime {
         let spawned = std::thread::Builder::new()
             .name("fm-logo".into())
             .spawn(move || {
-                let _ = answer.send(radiodns::logo(khz, pi, &codes));
+                let _ = answer.send(radiodns::lookup(khz, pi, &codes));
             });
         if spawned.is_ok() {
             // Marked asked now: a lookup that never comes back is not started over and over.
@@ -202,35 +212,35 @@ impl Runtime {
             self.ui.flash(e);
         }
         let (event, fields) = match &found {
-            Ok(Found::Logo(url, _)) => ("fm_logo_found", json!({"khz": khz, "url": url})),
-            Ok(Found::NoLogo) => ("fm_logo_none", json!({"khz": khz, "registered": true})),
+            Ok(Found::Station(service, _)) => (
+                "fm_logo_found",
+                json!({
+                    "khz": khz,
+                    "url": service.logo,
+                    "description": service.about.description.is_some(),
+                    "website": service.about.website.is_some(),
+                    "genres": service.about.genres.len(),
+                }),
+            ),
+            Ok(Found::Empty) => ("fm_logo_none", json!({"khz": khz, "registered": true})),
             Ok(Found::Unknown) => ("fm_logo_none", json!({"khz": khz, "registered": false})),
             Err(error) => ("fm_logo_failed", json!({"khz": khz, "error": error})),
         };
         self.log
             .emit(Level::Info, "radio", event, "FM station logo", None, fields);
         if kept {
-            self.fm_show_logos();
+            self.fm_show_facts();
         }
     }
 
-    /// Put the logos the saved stations have on the stations shown, played and favorited.
-    pub(super) fn fm_show_logos(&mut self) {
+    /// Put the logos and facts the saved stations have on the stations shown, played and favorited.
+    pub(super) fn fm_show_facts(&mut self) {
         let Some(saved) = FM.with_borrow(|state| state.saved.clone()) else {
             return;
         };
-        let update = |s: &mut reborn_core::RadioStation| {
-            let Some(khz) = fm::station_khz(&s.url) else {
-                return false;
-            };
-            let logo = saved.station(khz).favicon;
-            let changed = s.favicon != logo;
-            if changed {
-                s.favicon = logo;
-            }
-            changed
-        };
+        let update = |s: &mut reborn_core::RadioStation| saved.refresh(s);
         let mut shown = self.ui.radio.now.as_mut().is_some_and(update);
+        shown |= self.ui.radio.info.as_mut().is_some_and(update);
         shown |= self.radio_current.as_mut().is_some_and(update);
         for list in [&mut self.ui.radio.stations, &mut self.radio_list] {
             for s in list {
@@ -258,6 +268,16 @@ impl Runtime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A broadcaster's answer: a station with this logo, and a sentence about it.
+    fn answer(logo: &str) -> Result<Found, String> {
+        let about = radiodns::About {
+            description: Some("Music for the day".into()),
+            ..radiodns::About::default()
+        };
+        let logo = (!logo.is_empty()).then(|| logo.to_owned());
+        Ok(Found::Station(radiodns::Service { logo, about }, 0xa3))
+    }
 
     fn saved(khz: u32, pi: u16) -> fm::Saved {
         let mut saved = fm::Saved::default();
@@ -322,10 +342,14 @@ mod tests {
         let mut saved = saved(97_600, 0x5b21);
         assert_eq!(lookup_due(&saved, 97_600, now), Some(0x5b21));
         assert_eq!(lookup_due(&saved, 98_100, now), None, "no code heard");
-        // The owner's own picture needs no question to a broadcaster.
+        // The owner's own picture needs no question to a broadcaster for a logo: it is asked once,
+        // for what it says about the station.
         saved.own.insert(97_600, "fm-logo:97600:1".into());
+        assert_eq!(lookup_due(&saved, 97_600, now), Some(0x5b21));
+        saved.ids.get_mut(&97_600).unwrap().about = Some(radiodns::About::default());
         assert_eq!(lookup_due(&saved, 97_600, now), None);
         saved.own.clear();
+        saved.ids.get_mut(&97_600).unwrap().about = None;
         // Nothing found: not again for three days.
         let none = Ok(Found::Unknown);
         assert!(lookup_done(&mut saved, 97_600, 0x5b21, &none, now));
@@ -345,7 +369,7 @@ mod tests {
     fn a_found_logo_is_the_stations_and_an_answer_for_another_station_is_not() {
         let now = 5_000_000;
         let mut saved = saved(97_600, 0x5b21);
-        let found = Ok(Found::Logo("https://x/a.png".into(), 0xa3));
+        let found = answer("https://x/a.png");
         // The frequency has another station by the time the answer comes.
         assert!(!lookup_done(&mut saved, 97_600, 0x5c40, &found, now));
         assert_eq!(saved.station(97_600).favicon, "");
@@ -359,13 +383,13 @@ mod tests {
         let day = 24 * 3600;
         let now = 5_000_000;
         let mut saved = saved(97_600, 0x5b21);
-        let found = Ok(Found::Logo("https://x/a.png".into(), 0xa3));
+        let found = answer("https://x/a.png");
         assert!(lookup_done(&mut saved, 97_600, 0x5b21, &found, now));
         assert_eq!(lookup_due(&saved, 97_600, now + 29 * day), None);
         assert_eq!(lookup_due(&saved, 97_600, now + 30 * day), Some(0x5b21));
         // The broadcaster has nothing to say, or is not registered any more: the logo stays,
         // and it is a month until the next question.
-        for none in [Ok(Found::NoLogo), Ok(Found::Unknown)] {
+        for none in [Ok(Found::Empty), Ok(Found::Unknown)] {
             let later = now + 31 * day;
             assert!(lookup_done(&mut saved, 97_600, 0x5b21, &none, later));
             assert_eq!(saved.station(97_600).favicon, "https://x/a.png");
@@ -380,7 +404,7 @@ mod tests {
         assert_eq!(lookup_due(&saved, 97_600, later + 5 * 60), None);
         assert_eq!(lookup_due(&saved, 97_600, later + 11 * 60), Some(0x5b21));
         // A moved logo is the new address.
-        let moved = Ok(Found::Logo("https://x/b.png".into(), 0xa3));
+        let moved = answer("https://x/b.png");
         assert!(lookup_done(
             &mut saved,
             97_600,
@@ -390,5 +414,55 @@ mod tests {
         ));
         assert_eq!(saved.station(97_600).favicon, "https://x/b.png");
         assert_eq!(lookup_due(&saved, 97_600, later + 12 * 60), None);
+    }
+
+    #[test]
+    fn what_the_broadcaster_says_reaches_the_station_and_goes_with_its_code() {
+        let now = 5_000_000;
+        let mut saved = saved(97_600, 0x5b21);
+        assert_eq!(saved.station(97_600).description, "");
+        // A broadcaster without a logo for the station still says what it says.
+        assert!(lookup_done(&mut saved, 97_600, 0x5b21, &answer(""), now));
+        let station = saved.station(97_600);
+        assert_eq!(
+            (station.description.as_str(), station.favicon.as_str()),
+            ("Music for the day", "")
+        );
+        // A logo held before stays when the broadcaster has none today.
+        saved.ids.get_mut(&97_600).unwrap().logo = Some("https://x/a.png".into());
+        let silent = Ok(Found::Station(radiodns::Service::default(), 0xa3));
+        assert!(lookup_done(&mut saved, 97_600, 0x5b21, &silent, now));
+        let station = saved.station(97_600);
+        assert_eq!(
+            (station.description.as_str(), station.favicon.as_str()),
+            ("", "https://x/a.png")
+        );
+        // A broadcaster that answered with nothing is a question asked: nothing is asked for at the
+        // next start.
+        saved.ids.get_mut(&97_600).unwrap().about = None;
+        assert!(lookup_done(
+            &mut saved,
+            97_600,
+            0x5b21,
+            &Ok(Found::Unknown),
+            now
+        ));
+        assert!(saved.ids[&97_600].about.is_some());
+        // Another station on the frequency has neither the words nor the programme of the first.
+        saved.ids.get_mut(&97_600).unwrap().about = Some(radiodns::About {
+            website: Some("https://radio.example.org/".into()),
+            ..radiodns::About::default()
+        });
+        saved.programme.insert(
+            97_600,
+            fm::Programme {
+                pty: 11,
+                name: None,
+            },
+        );
+        assert_eq!(saved.station(97_600).homepage, "https://radio.example.org/");
+        assert!(note_code(&mut saved, 97_600, 0x5c40, None));
+        assert_eq!(saved.station(97_600).homepage, "");
+        assert!(saved.programme.is_empty());
     }
 }

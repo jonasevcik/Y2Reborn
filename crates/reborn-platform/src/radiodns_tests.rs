@@ -115,26 +115,55 @@ fn the_first_logo_of_the_servers_wins_and_a_server_that_failed_is_tried_again_so
     let run = |a: Result<&str, ()>, b: Result<&str, ()>| {
         let answers = [a, b];
         let mut asked = 0;
-        let found = first_logo(&servers, bearer, |_| {
+        let found = first_service(&servers, bearer, |_| {
             asked += 1;
             answers[asked - 1]
                 .map(str::to_owned)
                 .map_err(|()| "station information not available".to_owned())
         });
-        (found, asked)
+        (found.map(|s| s.map(|s| s.logo)), asked)
     };
+    let with_logo = Ok(Some(Some(logo.to_owned())));
     // The first has it: the second is not asked.
-    assert_eq!(run(Ok(SMALL), Err(())), (Ok(Some(logo.to_owned())), 1));
+    assert_eq!(run(Ok(SMALL), Err(())), (with_logo.clone(), 1));
     // The first is down, the second has it.
-    assert_eq!(run(Err(()), Ok(SMALL)), (Ok(Some(logo.to_owned())), 2));
+    assert_eq!(run(Err(()), Ok(SMALL)), (with_logo.clone(), 2));
     // The first has no logo for the station, the second does.
-    assert_eq!(run(Ok(""), Ok(SMALL)), (Ok(Some(logo.to_owned())), 2));
-    // Neither has it, and both answered: the broadcaster's answer.
+    assert_eq!(run(Ok(""), Ok(SMALL)), (with_logo, 2));
+    // Neither has the station: the broadcaster's answer.
     assert_eq!(run(Ok(""), Ok(LARGE)), (Ok(None), 2));
     // One answered without a logo but the other failed: it may have had it, ask again soon.
     assert!(run(Err(()), Ok("")).0.is_err());
     assert!(run(Ok(""), Err(())).0.is_err());
     assert!(run(Err(()), Err(())).0.is_err());
+}
+
+#[test]
+fn a_service_without_a_logo_is_kept_for_what_it_says_unless_another_server_has_a_logo() {
+    let bearer = "fm:5a3.5b21.09760";
+    let servers = [
+        server("a.example", 443, true),
+        server("b.example", 80, false),
+    ];
+    let without = SMALL.replace("multimedia", "unrelated");
+    let ask = |a: &str, b: &str| {
+        let answers = [a.to_owned(), b.to_owned()];
+        let mut asked = 0;
+        first_service(&servers, bearer, |_| {
+            asked += 1;
+            Ok(answers[asked - 1].clone())
+        })
+    };
+    // Nobody has a logo: the first server's service, with its facts.
+    let kept = ask(&without, &without).unwrap().unwrap();
+    assert_eq!(kept.logo, None);
+    assert_eq!(
+        kept.about.website.as_deref(),
+        Some("https://radio.example.org/?a=1&b=2")
+    );
+    // The second has the logo: its service wins.
+    let better = ask(&without, SMALL).unwrap().unwrap();
+    assert!(better.logo.is_some());
 }
 
 #[test]
@@ -261,6 +290,82 @@ fn only_square_png_or_jpeg_logos_count() {
     assert_eq!(square_logo(&xml(local), "fm:5a3.1111.09000"), None);
 }
 
+#[test]
+fn a_service_tells_what_its_broadcaster_says_of_it() {
+    let found = service(SMALL, "fm:5a3.5b21.09760").unwrap();
+    assert_eq!(
+        found.logo.as_deref(),
+        Some("https://epg.example.org/radiodns/example_128x128.png")
+    );
+    let about = found.about;
+    // The short description, with its references read.
+    assert_eq!(
+        about.description.as_deref(),
+        Some("Example Radio plays the music of the day & the news.")
+    );
+    // The first address on the web, not the mail address before it; the provider's is not used.
+    assert_eq!(
+        about.website.as_deref(),
+        Some("https://radio.example.org/?a=1&b=2")
+    );
+    // The genre as text or as a name inside; commas would split a genre in two; the same genre in
+    // another case is one; the provider's own genre is not the station's.
+    assert_eq!(about.genres, ["Rock", "News talk"]);
+    assert_eq!(about.country.as_deref(), Some("fi"));
+}
+
+#[test]
+fn a_long_description_over_several_lines_is_cut_after_a_word() {
+    let about = service(LARGE, "fm:5a3.5c40.09040").unwrap().about;
+    let text = about.description.unwrap();
+    assert!(
+        text.starts_with("Example-A broadcasts across the whole of Exampleland and plays nothing")
+    );
+    assert!(text.ends_with('…'), "{text}");
+    assert!(text.chars().count() <= 180, "{}", text.chars().count());
+    assert!(!text.contains('\n') && !text.contains("  "), "{text}");
+    assert_eq!(about.website, None);
+    assert!(about.genres.is_empty());
+    assert_eq!(about.country, None);
+}
+
+#[test]
+fn a_station_the_broadcaster_does_not_list_has_no_service_and_one_with_nothing_has_nothing() {
+    assert_eq!(service(SMALL, "fm:5a3.5b21.09770"), None);
+    let bare = service(LARGE, "fm:5a3.5c40.09630").unwrap();
+    assert!(bare.logo.is_some());
+    assert_eq!(bare.about.website, None);
+    let empty = "<services><service><bearer id=\"fm:1.2.3\"/><genre/><link uri=\"ftp://x\"/></service></services>";
+    assert_eq!(
+        service(empty, "fm:1.2.3"),
+        Some(Service {
+            logo: None,
+            about: About::default()
+        })
+    );
+}
+
+#[test]
+fn xml_references_are_read_and_a_stray_ampersand_stays() {
+    assert_eq!(
+        unescape("a &amp; b &lt;c&gt; &quot;d&quot; &apos;e&apos;"),
+        "a & b <c> \"d\" 'e'"
+    );
+    assert_eq!(unescape("caf&#233; &#x41;&#X42;"), "café AB");
+    assert_eq!(
+        unescape("fish & chips &unknown; &#999999999; &"),
+        "fish & chips &unknown; &#999999999; &"
+    );
+}
+
+#[test]
+fn a_text_is_shortened_after_a_whole_word() {
+    assert_eq!(shortened("short", 10), "short");
+    assert_eq!(shortened("one two three four", 12), "one two…");
+    assert_eq!(shortened("one, two, three", 10), "one, two…");
+    assert_eq!(shortened("nowordbreakatall", 8), "nowordb…");
+}
+
 /// Look up the stations of a list, one `kHz PI` per line (hex PI), in `REBORN_RADIODNS_STATIONS`, and
 /// report how many have a logo: `REBORN_RADIODNS_STATIONS=stations.txt cargo test -p reborn-platform --
 /// --ignored --nocapture live_radiodns`. It needs `nslookup` and `curl` and the internet.
@@ -284,9 +389,12 @@ fn live_radiodns() {
     let eccs = guessed_ecc();
     let mut logos = 0;
     for &(khz, pi) in &stations {
-        let found = logo(khz, pi, &eccs);
+        let found = lookup(khz, pi, &eccs);
         eprintln!("{khz} {pi:04x}: {found:?}");
-        logos += usize::from(matches!(found, Ok(Found::Logo(..))));
+        logos += usize::from(matches!(
+            found,
+            Ok(Found::Station(Service { logo: Some(_), .. }, _))
+        ));
     }
     eprintln!("{logos} of {} stations have a logo", stations.len());
 }

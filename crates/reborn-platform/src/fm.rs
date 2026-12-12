@@ -9,6 +9,9 @@
 //! headphones or Bluetooth, volume, pause). The wired headphone cable is the
 //! aerial. Stations are found by the tuner's own quality decision (soft-mute
 //! tune). Station names and radio text are decoded in [`crate::rds`].
+use crate::fm_info;
+pub use crate::fm_info::Programme;
+use crate::radiodns::About;
 use crate::rds;
 pub use reborn_core::mhz;
 use reborn_core::RadioStation;
@@ -112,6 +115,9 @@ pub struct Saved {
     /// The extended country code a station of that first PI nibble sent (most send none).
     #[serde(default)]
     pub ecc: BTreeMap<u8, u8>,
+    /// What the stations' RDS said of their programmes, by kHz.
+    #[serde(default)]
+    pub programme: BTreeMap<u32, Programme>,
     /// The owner's own logos (`own_logo`), by kHz: the name of the logo they are kept under.
     #[serde(skip)]
     pub own: BTreeMap<u32, String>,
@@ -124,6 +130,10 @@ pub struct StationId {
     /// The logo's address, from the station's broadcaster (RadioDNS).
     #[serde(default)]
     pub logo: Option<String>,
+    /// What the broadcaster says about the station; none until it was asked for it (a file from
+    /// before this was kept asks again once).
+    #[serde(default)]
+    pub about: Option<About>,
     /// When the broadcaster was last asked (seconds since 1970); 0 never. An old file may hold a
     /// logo with 0: it is asked once more.
     #[serde(default)]
@@ -153,17 +163,52 @@ impl StationId {
 }
 
 impl Saved {
-    /// The station as lists show it: its name once heard, its logo once known (the owner's own
-    /// before its broadcaster's).
+    /// The station as lists and Station Info show it: its name once heard, its logo once known (the
+    /// owner's own before its broadcaster's), and what its codes and broadcaster say about it.
     pub fn station(&self, khz: u32) -> RadioStation {
         let mut station = station(khz, self.names.get(&khz).map(String::as_str));
-        let broadcaster = self.ids.get(&khz).and_then(|id| id.logo.clone());
+        let id = self.ids.get(&khz);
+        let broadcaster = id.and_then(|id| id.logo.clone());
         if let Some(logo) = self.own.get(&khz).cloned().or(broadcaster) {
             station.favicon = logo;
         }
+        let ecc = id.and_then(|id| self.ecc.get(&((id.pi >> 12) as u8)).copied());
+        fm_info::describe(
+            &mut station,
+            id.map(|id| id.pi),
+            ecc,
+            self.programme.get(&khz),
+            id.and_then(|id| id.about.as_ref()),
+        );
         station
     }
 }
+impl Saved {
+    /// Bring a station shown (in a list, on Now Playing, a favorite) up to date with what is known
+    /// of its frequency: its logo and what Station Info tells. Its name is not touched. True when
+    /// something changed.
+    pub fn refresh(&self, shown: &mut RadioStation) -> bool {
+        let Some(khz) = station_khz(&shown.url) else {
+            return false;
+        };
+        let fresh = self.station(khz);
+        let mut changed = false;
+        for (old, new) in [
+            (&mut shown.favicon, fresh.favicon),
+            (&mut shown.country, fresh.country),
+            (&mut shown.tags, fresh.tags),
+            (&mut shown.homepage, fresh.homepage),
+            (&mut shown.description, fresh.description),
+        ] {
+            if *old != new {
+                *old = new;
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
 pub fn load(path: &Path) -> Saved {
     fs::read(path)
         .ok()
@@ -171,6 +216,10 @@ pub fn load(path: &Path) -> Saved {
         .map(|mut s| {
             s.stations.retain(|k| khz_valid(*k));
             s.stations.dedup();
+            // A broadcaster asked before it was asked for more than the logo is asked once more.
+            for id in s.ids.values_mut().filter(|id| id.about.is_none()) {
+                id.tried = 0;
+            }
             s
         })
         .unwrap_or_default()
@@ -592,6 +641,12 @@ mod tests {
             StationId {
                 pi: 0x5c40,
                 logo: Some("https://example.org/logo.png".to_owned()),
+                about: Some(About {
+                    description: Some("Music for the day".to_owned()),
+                    website: Some("https://example.org/".to_owned()),
+                    genres: vec!["Rock".to_owned()],
+                    country: Some("fi".to_owned()),
+                }),
                 tried: 7,
             },
         );
@@ -601,6 +656,87 @@ mod tests {
         let back = load(&path);
         assert_eq!((&back.ids, &back.ecc), (&saved.ids, &saved.ecc));
         assert!(back.own.is_empty());
+    }
+
+    #[test]
+    fn a_station_shows_what_its_codes_and_its_broadcaster_say() {
+        let mut saved = Saved::default();
+        // Nothing heard: a frequency and nothing else.
+        let bare = saved.station(98_100);
+        assert_eq!(
+            (
+                bare.country.as_str(),
+                bare.tags.as_str(),
+                bare.homepage.as_str()
+            ),
+            ("", "", "")
+        );
+        saved.ids.insert(
+            98_100,
+            StationId {
+                pi: 0x6c40,
+                about: Some(About {
+                    description: Some("Music for the day".to_owned()),
+                    website: Some("https://radio.example.org/".to_owned()),
+                    genres: vec!["Talk".to_owned()],
+                    country: None,
+                }),
+                ..StationId::default()
+            },
+        );
+        saved.programme.insert(
+            98_100,
+            Programme {
+                pty: 11,
+                name: None,
+            },
+        );
+        // Without a country code the station's country is not guessed.
+        let station = saved.station(98_100);
+        assert_eq!(station.country, "");
+        assert_eq!(station.genres(3), ["Rock Music", "Talk"]);
+        assert_eq!(station.homepage, "https://radio.example.org/");
+        // The code another station of that first digit sent names it.
+        saved.ecc.insert(6, 0xe1);
+        assert_eq!(saved.station(98_100).country, "Finland");
+        // A station on the screen is brought up to date, its name left alone.
+        let mut shown = station_for_test(98_100, "KEPT");
+        assert!(saved.refresh(&mut shown));
+        assert_eq!(
+            (shown.name.as_str(), shown.country.as_str()),
+            ("KEPT", "Finland")
+        );
+        assert!(!saved.refresh(&mut shown), "nothing new the second time");
+        let mut stream = RadioStation {
+            url: "http://example.org/stream".into(),
+            ..RadioStation::default()
+        };
+        assert!(!saved.refresh(&mut stream), "an internet station is not FM");
+    }
+
+    fn station_for_test(khz: u32, name: &str) -> RadioStation {
+        station(khz, Some(name))
+    }
+
+    #[test]
+    fn a_file_from_before_the_broadcasters_words_asks_the_broadcaster_once_more() {
+        let path =
+            std::env::temp_dir().join(format!("reborn-fm-about-{}.json", std::process::id()));
+        fs::write(
+            &path,
+            r#"{"scanned":true,"stations":[98100,99200],"ids":{
+                "98100":{"pi":23616,"logo":"https://example.org/a.png","tried":500},
+                "99200":{"pi":23617,"tried":600,"about":{}}}}"#,
+        )
+        .unwrap();
+        let saved = load(&path);
+        // The first was asked before there was anything to ask for but a logo: its logo stays.
+        assert_eq!(saved.ids[&98_100].tried, 0);
+        assert!(saved.ids[&98_100].wants_lookup(1_000));
+        assert_eq!(saved.station(98_100).favicon, "https://example.org/a.png");
+        // The second was asked for it already.
+        assert_eq!(saved.ids[&99_200].tried, 600);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

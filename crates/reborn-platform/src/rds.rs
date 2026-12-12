@@ -6,6 +6,9 @@
 //! and only characters that arrived twice alike. Some stations also scroll song titles through the
 //! name field, so the name shown is the one confirmed most.
 //!
+//! The programme type (PTY, in every group) and the programme type name (PTYN, group 10A) say what kind
+//! of station it is; both are believed once heard twice alike.
+//!
 //! Radio text is free text and often an ad. Stations that send RT+ (AID 0x4BD7) tag which characters of
 //! it are the item's title and artist; that, once confirmed, is shown in its place.
 
@@ -61,6 +64,8 @@ pub struct Decoder {
     name: Name,
     text: Text,
     rt_plus: RtPlus,
+    kind: Kind,
+    kind_name: KindName,
 }
 
 impl Decoder {
@@ -130,6 +135,16 @@ impl Decoder {
     pub fn ecc(&self) -> Option<u8> {
         self.country.sure
     }
+    /// The programme type (PTY) the station sends, 1 to 31 (0 is "none"), once heard twice in a row.
+    /// Which list names it depends on the country (`fm_info::pty_name`).
+    pub fn pty(&self) -> Option<u8> {
+        self.kind.sure.filter(|&pty| pty != 0)
+    }
+    /// The programme type name (PTYN) the station sends: a finer description than the type
+    /// ("Jazz Rock").
+    pub fn pty_name(&self) -> Option<&str> {
+        self.kind_name.shown.as_deref()
+    }
     fn group(&mut self, group: &Group) {
         let [a, b, c, d] = group.blocks;
         if group.good & A == 0 {
@@ -142,6 +157,8 @@ impl Decoder {
                 self.name = Name::default();
                 self.text = Text::default();
                 self.rt_plus = RtPlus::default();
+                self.kind = Kind::default();
+                self.kind_name = KindName::default();
             }
             Check::Same => {}
         }
@@ -149,12 +166,19 @@ impl Decoder {
             return;
         }
         let version_b = b & 0x0800 != 0;
+        // Bits 9 to 5 of block B, in every group.
+        self.kind.heard((b >> 5 & 0x1f) as u8);
         match b >> 12 {
             0 if group.good & D != 0 => self.name.segment(usize::from(b & 3), d),
             // 1A, variant 0 (bits 14 to 12 of block C; bit 15 is the linkage actuator): the extended
             // country code in the low byte of block C.
             1 if !version_b && group.good & C != 0 && (c >> 12) & 7 == 0 => {
                 self.country.heard(c as u8)
+            }
+            // 10A: the programme type name, two characters in each of blocks C and D, two segments.
+            10 if !version_b && group.good & (C | D) == C | D && !self.rt_plus.carried_by(b) => {
+                self.kind_name
+                    .segment(b & 0x10 != 0, usize::from(b & 1), [c, d])
             }
             // 3A naming the group type that carries RT+.
             3 if !version_b && group.good & D != 0 && d == RT_PLUS => {
@@ -262,6 +286,53 @@ impl RtPlus {
     fn confirmed(&self, epoch: u32) -> Option<Tags> {
         self.sure
             .filter(|t| t.running && self.epoch == epoch && !self.held)
+    }
+}
+
+/// The programme type: believed once heard twice in a row.
+#[derive(Debug, Default)]
+struct Kind {
+    last: Option<u8>,
+    sure: Option<u8>,
+}
+
+impl Kind {
+    fn heard(&mut self, pty: u8) {
+        if self.last == Some(pty) {
+            self.sure = Some(pty);
+        }
+        self.last = Some(pty);
+    }
+}
+
+/// The programme type name: eight characters, two segments of two blocks each, with an A/B flag the
+/// station flips when the name changes.
+#[derive(Debug, Default)]
+struct KindName {
+    flag: Option<bool>,
+    heard: [Option<[u16; 2]>; 2],
+    sure: [Option<[u16; 2]>; 2],
+    shown: Option<String>,
+}
+
+impl KindName {
+    fn segment(&mut self, flag: bool, at: usize, pair: [u16; 2]) {
+        if self.flag.is_some_and(|old| old != flag) {
+            *self = Self::default();
+        }
+        self.flag = Some(flag);
+        self.sure[at] = (self.heard[at] == Some(pair)).then_some(pair);
+        self.heard[at] = Some(pair);
+        let [Some(first), Some(second)] = self.sure else {
+            return;
+        };
+        let bytes: Vec<u8> = first
+            .iter()
+            .chain(&second)
+            .flat_map(|block| block.to_be_bytes())
+            .collect();
+        let name = decode(&bytes);
+        self.shown = (name.chars().filter(|c| c.is_alphanumeric()).count() >= 2).then_some(name);
     }
 }
 

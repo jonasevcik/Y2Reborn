@@ -20,6 +20,7 @@ pub fn stations() -> Vec<reborn_core::RadioStation> {
             countrycode: "CH".into(),
             votes: 4210,
             clicks: 2380,
+            description: String::new(),
         },
         reborn_core::RadioStation {
             uuid: "b".into(),
@@ -35,6 +36,7 @@ pub fn stations() -> Vec<reborn_core::RadioStation> {
             countrycode: "FR".into(),
             votes: 9120,
             clicks: 5021,
+            description: String::new(),
         },
         reborn_core::RadioStation {
             uuid: "c".into(),
@@ -50,6 +52,7 @@ pub fn stations() -> Vec<reborn_core::RadioStation> {
             countrycode: "US".into(),
             votes: 15400,
             clicks: 3900,
+            description: String::new(),
         },
         reborn_core::RadioStation {
             uuid: "d".into(),
@@ -65,6 +68,7 @@ pub fn stations() -> Vec<reborn_core::RadioStation> {
             countrycode: "GB".into(),
             votes: 7300,
             clicks: 8800,
+            description: String::new(),
         },
     ]
 }
@@ -147,6 +151,23 @@ fn fm_pages(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Se
             },
         ),
         // Now Playing's menu with the Mono row.
+        case("68i-fm-station-info", at(Screen::RadioInfo, ""), |ui, _| {
+            let mut station = fm_found().remove(2);
+            station.tags = "Jazz Rock,Rock music".into();
+            station.country = "Finland".into();
+            station.homepage = "https://www.radio.example.org/live".into();
+            station.description =
+                "Music from all over the world, all day long, and the news at the hour.".into();
+            ui.radio.info = Some(station);
+        }),
+        case(
+            "68j-fm-station-info-bare",
+            at(Screen::RadioInfo, ""),
+            |ui, _| {
+                // A station that sent no RDS: a frequency and nothing made up.
+                ui.radio.info = Some(reborn_platform::fm::station(103_000, None));
+            },
+        ),
         case(
             "68h-fm-now-playing-menu",
             at(Screen::NowPlaying, ""),

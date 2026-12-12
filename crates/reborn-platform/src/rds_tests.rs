@@ -266,6 +266,115 @@ fn a_country_code_counts_once_it_arrives_twice_alike() {
     assert_eq!((other.pi(), other.ecc()), (Some(0x3301), Some(0xe1)));
 }
 
+/// A group of type 0A of station `code` whose block B carries `pty`.
+fn typed(sequence: u32, code: u16, pty: u16) -> Group {
+    Group {
+        sequence,
+        blocks: [code, pty << 5, 0, 0x4142],
+        good: 15,
+    }
+}
+
+#[test]
+fn the_programme_type_counts_once_it_arrives_twice_alike() {
+    let mut decoder = Decoder::default();
+    // The first group only shows the station's code; then two alike.
+    decoder.feed(&[typed(0, 0x2201, 10), typed(1, 0x2201, 10)]);
+    assert_eq!(decoder.pty(), None, "heard once");
+    decoder.feed(&[typed(2, 0x2201, 10)]);
+    assert_eq!(decoder.pty(), Some(10));
+    // A damaged block B does not replace it, a changed programme does once it repeats.
+    decoder.feed(&[typed(3, 0x2201, 27), typed(4, 0x2201, 10)]);
+    assert_eq!(decoder.pty(), Some(10));
+    decoder.feed(&[typed(5, 0x2201, 24), typed(6, 0x2201, 24)]);
+    assert_eq!(decoder.pty(), Some(24));
+    // 0 is "no programme type", not a type.
+    decoder.feed(&[typed(7, 0x2201, 0), typed(8, 0x2201, 0)]);
+    assert_eq!(decoder.pty(), None);
+    // Another station on the frequency starts over.
+    decoder.feed(&[typed(9, 0x2201, 11), typed(10, 0x2201, 11)]);
+    assert_eq!(decoder.pty(), Some(11));
+    let others: Vec<_> = (11..17).map(|i| typed(i, 0x3301, 0)).collect();
+    decoder.feed(&others);
+    assert_eq!((decoder.pi(), decoder.pty()), (Some(0x3301), None));
+}
+
+#[test]
+fn a_block_that_failed_its_check_gives_no_programme_type() {
+    let mut decoder = Decoder::default();
+    let mut groups: Vec<_> = (0..6).map(|i| typed(i, 0x2201, 10)).collect();
+    for group in &mut groups {
+        group.good &= !B;
+    }
+    decoder.feed(&groups);
+    assert_eq!(decoder.pty(), None);
+}
+
+#[test]
+fn the_programme_types_of_the_dumps_are_what_the_stations_send() {
+    let pty = |dump| heard(dump).pty();
+    assert_eq!(pty(include_str!("../testdata/rds/steady-a.txt")), Some(11));
+    assert_eq!(pty(include_str!("../testdata/rds/steady-b.txt")), Some(7));
+    assert_eq!(
+        pty(include_str!("../testdata/rds/scrolling-a.txt")),
+        Some(9)
+    );
+    // Noisy stations: the true type or nothing, never one of the damaged values.
+    let noisy = pty(include_str!("../testdata/rds/noisy-a.txt"));
+    assert!(matches!(noisy, Some(10) | None), "{noisy:?}");
+}
+
+/// A group 10A: two characters in each of blocks C and D, segment `at` of the name with `flag`.
+fn pty_name_group(sequence: u32, flag: bool, at: u16, characters: &[u8; 4]) -> Group {
+    Group {
+        sequence,
+        blocks: [
+            0x2201,
+            0xa000 | u16::from(flag) << 4 | at,
+            u16::from_be_bytes([characters[0], characters[1]]),
+            u16::from_be_bytes([characters[2], characters[3]]),
+        ],
+        good: 15,
+    }
+}
+
+#[test]
+fn the_programme_type_name_needs_both_halves_twice() {
+    let mut decoder = Decoder::default();
+    let mut sequence = 102;
+    let mut send = |decoder: &mut Decoder, flag, at, text: &[u8; 4]| {
+        decoder.feed(&[pty_name_group(sequence, flag, at, text)]);
+        sequence += 1;
+    };
+    // The station's code first, twice.
+    decoder.feed(&[typed(100, 0x2201, 0), typed(101, 0x2201, 0)]);
+    send(&mut decoder, false, 0, b"Jazz");
+    send(&mut decoder, false, 0, b"Jazz");
+    assert_eq!(decoder.pty_name(), None, "one half");
+    send(&mut decoder, false, 1, b" Roc");
+    assert_eq!(decoder.pty_name(), None, "the second half once");
+    send(&mut decoder, false, 1, b" Roc");
+    assert_eq!(decoder.pty_name(), Some("Jazz Roc"));
+    // The flag flips for another name: the old one goes, the new one needs its two halves.
+    send(&mut decoder, true, 0, b"Folk");
+    assert_eq!(decoder.pty_name(), None);
+}
+
+#[test]
+fn a_damaged_half_of_the_programme_type_name_is_not_believed() {
+    let mut decoder = Decoder::default();
+    decoder.feed(&[typed(100, 0x2201, 0), typed(101, 0x2201, 0)]);
+    let groups = [
+        pty_name_group(102, false, 0, b"News"),
+        pty_name_group(103, false, 0, b"News"),
+        pty_name_group(104, false, 1, b"&Wxk"),
+        pty_name_group(105, false, 1, b"Jaz?"),
+        pty_name_group(106, false, 1, b"Info"),
+    ];
+    decoder.feed(&groups);
+    assert_eq!(decoder.pty_name(), None);
+}
+
 /// Group 3A announcing RT+ in `code` (type and version of the group that carries its tags).
 fn rt_plus_announcement(sequence: u32, code: u16, aid: u16) -> Group {
     Group {

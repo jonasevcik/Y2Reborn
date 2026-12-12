@@ -3,11 +3,13 @@
   <services>
     <serviceProvider>
       <shortName>EXA</shortName>
+      <link uri="https://provider.example.org/"/>
       <mediumName>Example Media</mediumName>
       <longName>Example Media Ltd.</longName>
       <mediaDescription>
         <shortDescription>Example Media Ltd.</shortDescription>
       </mediaDescription>
+      <genre>Provider genre</genre>
       <mediaDescription>
         <multimedia url="https://epg.example.org/radiodns/provider_32x32.png" mimeValue="image/png" width="32" height="32"/>
       </mediaDescription>
@@ -37,6 +39,18 @@
       <mediaDescription>
         <multimedia url="https://epg.example.org/radiodns/example_600x600.png" mimeValue="image/png" width="600" height="600"/>
       </mediaDescription>
+      <mediaDescription>
+        <shortDescription>Example Radio plays the music of the day &amp; the news.</shortDescription>
+        <longDescription>A longer text about Example Radio, which nobody reads when there is a short one.</longDescription>
+      </mediaDescription>
+      <genre href="urn:tva:metadata:cs:ContentCS:2011:3.6.8.14">Rock</genre>
+      <genre href="urn:tva:metadata:cs:ContentCS:2011:3.1"><name>News, talk</name></genre>
+      <genre href="urn:tva:metadata:cs:ContentCS:2011:3.6.8.14">rock</genre>
+      <link uri="mailto:studio@example.org" mimeValue="text/plain"/>
+      <link uri="https://radio.example.org/?a=1&amp;b=2" mimeValue="text/html"/>
+      <geolocation>
+        <country>FI</country>
+      </geolocation>
       <bearer cost="30" id="fm:5a3.5b21.09780"/>
       <bearer cost="30" id="fm:5a3.5b21.10580"/>
       <bearer cost="30" id="fm:5a3.5b21.09760"/>
