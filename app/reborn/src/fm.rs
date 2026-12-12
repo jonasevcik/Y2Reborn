@@ -9,6 +9,7 @@
 use crate::*;
 use reborn_platform::fm::{self, Availability};
 use reborn_platform::rds;
+use reborn_platform::rds_switch::RdsSwitch;
 use reborn_ui::FmView;
 use std::cell::RefCell;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
@@ -36,6 +37,8 @@ struct State {
     checked: Option<Instant>,
     /// RDS of the station playing, while it is received.
     rds: Option<Rds>,
+    /// RDS on and off, written by a worker: the tuner may hold the write for a whole search.
+    rds_switch: RdsSwitch,
     /// The question to a station's broadcaster for its logo, while it is out.
     logo: Option<logos::Lookup>,
 }
@@ -87,9 +90,13 @@ fn collect_rds(
     // The decoder starts once the tuner is on that station.
     if state.rds.as_ref().is_none_or(|r| r.khz != khz) {
         state.rds = None;
-        if state.paths.frequency() != Some(khz) || state.paths.set_rds(true).is_err() {
+        if state.paths.frequency() != Some(khz) {
             return None;
         }
+        // The switch-on is on its way, not done: a tuner that refuses it (not powered yet) is
+        // asked again below.
+        state.rds_switch.take_failed();
+        state.rds_switch.set(&state.paths, true);
         let known = saved(state, file).names.get(&khz).cloned();
         let now = Instant::now();
         state.rds = Some(Rds {
@@ -101,7 +108,7 @@ fn collect_rds(
         });
         return Some((khz, known, None));
     }
-    let paths = &state.paths;
+    let (paths, switch) = (&state.paths, &mut state.rds_switch);
     let rds = state.rds.as_mut()?;
     if rds.read.elapsed() < RDS_EVERY {
         return None;
@@ -114,9 +121,9 @@ fn collect_rds(
     }
     if rds.decoder.feed(&groups) {
         rds.heard = Instant::now();
-    } else if rds.heard.elapsed() >= RDS_SILENCE {
+    } else if switch.take_failed() || rds.heard.elapsed() >= RDS_SILENCE {
         rds.heard = Instant::now();
-        let _ = paths.set_rds(true);
+        switch.set(paths, true);
     }
     let name = rds.decoder.name().map(str::to_owned);
     let text = rds.decoder.line();
@@ -415,7 +422,7 @@ impl Runtime {
             None => {
                 // A search drops RDS itself, and holds the tuner until it ends.
                 if state.rds.take().is_some() && state.search.is_none() {
-                    let _ = state.paths.set_rds(false);
+                    state.rds_switch.set(&state.paths, false);
                 }
                 None
             }
@@ -527,6 +534,17 @@ mod tests {
             .collect()
     }
 
+    /// The switch-on has reached the tuner (its worker writes it, a moment after the first
+    /// collection); what a test writes to the file after that is not overwritten.
+    fn switched_on(state: &State) {
+        let rds = state.paths.sysfs.join("rds");
+        let end = Instant::now() + Duration::from_secs(2);
+        while std::fs::read_to_string(&rds).is_ok_and(|t| t != "1") && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(std::fs::read_to_string(&rds).expect("rds"), "1");
+    }
+
     /// The next collection, as if its second had passed.
     fn collect(state: &mut State, file: &Path) -> Option<(u32, Option<String>, Option<String>)> {
         if let Some(rds) = state.rds.as_mut() {
@@ -570,7 +588,7 @@ mod tests {
         assert!(state.rds.is_none());
         std::fs::write(state.paths.sysfs.join("frequency"), "98100\n").expect("frequency");
         assert_eq!(collect(&mut state, &file), Some((98_100, None, None)));
-        assert_eq!(std::fs::read_to_string(&rds).expect("rds"), "1");
+        switched_on(&state);
         // What the kernel still holds at the first collection is not this station's for certain.
         std::fs::write(&rds, named(b"BEFORE  ", 0)).expect("rds");
         assert_eq!(collect(&mut state, &file), None);
@@ -582,11 +600,32 @@ mod tests {
     }
 
     #[test]
+    fn a_switch_on_the_tuner_refused_is_sent_again_at_the_next_collection() {
+        let (root, mut state) = tuner("refused");
+        let file = root.join("fm.json");
+        let rds = state.paths.sysfs.join("rds");
+        // A tuner that is not powered yet refuses the write (here: the file cannot be written).
+        std::fs::remove_file(&rds).expect("rds");
+        std::fs::create_dir(&rds).expect("rds");
+        assert_eq!(collect(&mut state, &file), Some((98_100, None, None)));
+        std::thread::sleep(Duration::from_millis(300));
+        // Powered now. The first collection after the start is passed over; the next one asks
+        // again at once, long before the ten seconds of silence.
+        std::fs::remove_dir(&rds).expect("rds");
+        std::fs::write(&rds, "").expect("rds");
+        assert_eq!(collect(&mut state, &file), None);
+        assert_eq!(collect(&mut state, &file), Some((98_100, None, None)));
+        switched_on(&state);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn the_code_of_the_station_is_there_for_the_logo_lookup() {
         let (root, mut state) = tuner("code");
         let file = root.join("fm.json");
         let rds = state.paths.sysfs.join("rds");
         assert_eq!(collect(&mut state, &file), Some((98_100, None, None)));
+        switched_on(&state);
         assert_eq!(collect(&mut state, &file), None);
         std::fs::write(&rds, named(b"STATION ", 0)).expect("rds");
         collect(&mut state, &file);
@@ -606,6 +645,7 @@ mod tests {
         fm::save(&file, &saved).expect("saved");
         let first = collect(&mut state, &file).and_then(|h| h.1);
         assert_eq!(first.as_deref(), Some("CHARLIE"));
+        switched_on(&state);
         let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -19,6 +19,7 @@ pub mod radio;
 mod radiod;
 pub mod radiodns;
 pub mod rds;
+pub mod rds_switch;
 pub mod scrobble;
 pub mod share;
 pub mod storage;
