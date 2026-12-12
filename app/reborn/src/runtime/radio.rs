@@ -1,6 +1,24 @@
 //! Internet radio: the directory requests, playing a station, favourites and zapping.
 use crate::*;
 
+fn position(list: &[reborn_core::RadioStation], key: &str) -> Option<usize> {
+    list.iter().position(|s| s.key() == key)
+}
+
+/// The tuner's stations by frequency, with the one playing in its place even when the last search
+/// did not find it.
+fn fm_zap_list(
+    mut found: Vec<reborn_core::RadioStation>,
+    current: &str,
+) -> Vec<reborn_core::RadioStation> {
+    use reborn_platform::fm;
+    if let (None, Some(khz)) = (position(&found, current), fm::station_khz(current)) {
+        found.push(fm::station(khz, None));
+        found.sort_by_key(|s| fm::station_khz(&s.url));
+    }
+    found
+}
+
 impl Runtime {
     /// Internet radio requests from the Radio screens and Now Playing.
     pub(crate) fn radio(&mut self, request: reborn_core::RadioRequest) -> Result<(), String> {
@@ -15,7 +33,9 @@ impl Runtime {
             RadioRequest::Fm
             | RadioRequest::FmScan
             | RadioRequest::FmCancel
-            | RadioRequest::FmShow(_) => return self.fm_request(request),
+            | RadioRequest::FmShow(_)
+            | RadioRequest::FmMono(_)
+            | RadioRequest::FmBand(_) => return self.fm_request(request),
             RadioRequest::Favorites => local(&mut self.ui, self.radio_favorites.clone()),
             RadioRequest::Own => {
                 let stations = own_stations(&self.storage_roots());
@@ -154,6 +174,7 @@ impl Runtime {
         }
         self.ui.radio.now = Some(station.clone());
         self.ui.radio.set_song(None);
+        self.ui.radio.fm_text = None;
         self.radio_art = None;
         self.radio_art_pending = None;
         self.art = false;
@@ -234,16 +255,19 @@ impl Runtime {
         }
     }
     /// Previous/Next while a station plays: the neighbouring station of the
-    /// list it was started from.
+    /// list it was started from, for FM else of the tuner's stations.
     pub(crate) fn zap(&mut self, delta: i32) -> Result<bool, String> {
-        let Some(current) = self.radio_current.as_ref() else {
-            return Ok(false);
+        // A station resumed after a restart is only in the queue.
+        let queued = self.model.current().map(|t| t.path.to_string_lossy());
+        let current = match (&self.radio_current, queued) {
+            (_, Some(url)) if reborn_platform::fm::is_fm(&url) => url.into_owned(),
+            (Some(station), _) => station.key().to_owned(),
+            _ => return Ok(false),
         };
-        let Some(at) = self
-            .radio_list
-            .iter()
-            .position(|s| s.key() == current.key())
-        else {
+        if reborn_platform::fm::is_fm(&current) && position(&self.radio_list, &current).is_none() {
+            self.radio_list = fm_zap_list(self.fm_stations(), &current);
+        }
+        let Some(at) = position(&self.radio_list, &current) else {
             return Ok(false);
         };
         let n = self.radio_list.len() as isize;
@@ -312,5 +336,27 @@ impl Runtime {
             self.radio_live = Some(line);
             self.dirty.mark_render();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fm_moves_through_the_found_stations_even_from_one_the_search_missed() {
+        let station = |khz| reborn_platform::fm::station(khz, None);
+        let found = vec![station(87_600), station(98_100), station(104_000)];
+        let urls = |list: Vec<reborn_core::RadioStation>| {
+            list.into_iter().map(|s| s.url).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            urls(fm_zap_list(found.clone(), "fm:98100")),
+            ["fm:87600", "fm:98100", "fm:104000"]
+        );
+        assert_eq!(
+            urls(fm_zap_list(found, "fm:99400")),
+            ["fm:87600", "fm:98100", "fm:99400", "fm:104000"]
+        );
     }
 }

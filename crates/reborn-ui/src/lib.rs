@@ -407,6 +407,11 @@ pub struct RadioView {
     pub ranked: usize,
     /// The player's own tuner.
     pub fm: FmView,
+    /// FM page: forced mono and the 76 MHz band; `None` when the kernel has no such control.
+    pub fm_mono: Option<bool>,
+    pub fm_wide: Option<bool>,
+    /// The radio text of the FM station playing (RDS).
+    pub fm_text: Option<String>,
 }
 impl RadioView {
     /// A list kept in the given order (FM stations by frequency).

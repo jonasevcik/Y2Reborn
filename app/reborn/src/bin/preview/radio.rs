@@ -106,10 +106,83 @@ fn fm_pages(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Se
         case("68-fm-stations", at(Screen::RadioStations, fm), |ui, m| {
             ui.radio.fm = FmView::Ready { stations: 4 };
             ui.radio.last_request = Some(Fm);
-            let found = [88_300, 94_300, 100_600, 104_000];
-            let stations = found.map(reborn_platform::fm::station).to_vec();
-            ui.radio.set_stations_in_order(stations);
+            ui.radio.set_stations_in_order(fm_found());
+            ui.radio.now = Some(fm_found().remove(2));
+            ui.radio.favorites = vec!["fm:99400".into()];
+            ui.radio.fm_mono = Some(false);
+            ui.radio.fm_wide = Some(false);
             m.navigation.focus = 1;
+        }),
+        // The tuner's page: the search opens a page, Mono and the wide band are switches.
+        case(
+            "68a-fm-tuner",
+            at(Screen::Customize, "fm_tuner"),
+            |ui, m| {
+                ui.radio.fm = FmView::Ready { stations: 4 };
+                ui.radio.fm_mono = Some(false);
+                ui.radio.fm_wide = Some(false);
+                m.navigation.focus = 1;
+            },
+        ),
+        case(
+            "68f-fm-tuner-mono",
+            at(Screen::Customize, "fm_tuner"),
+            |ui, m| {
+                ui.radio.fm = FmView::Ready { stations: 4 };
+                ui.radio.fm_mono = Some(true);
+                ui.radio.fm_wide = Some(true);
+                m.navigation.focus = 2;
+            },
+        ),
+        // The empty state with the tuner's row below the search.
+        case(
+            "68g-fm-no-stations-yet",
+            at(Screen::RadioStations, fm),
+            |ui, _| {
+                ui.radio.fm = FmView::NotScanned;
+                ui.radio.last_request = Some(Fm);
+                ui.radio.fm_mono = Some(false);
+                ui.radio.fm_wide = Some(false);
+            },
+        ),
+        // Now Playing's menu with the Mono row.
+        case(
+            "68h-fm-now-playing-menu",
+            at(Screen::NowPlaying, ""),
+            |ui, m| {
+                let station = fm_found().remove(2);
+                let mut track = reborn_core::Track::radio(&station);
+                track.artist = "Stereo".into();
+                let _ = m.replace_queue(vec![track], 0);
+                ui.radio.now = Some(station);
+                ui.radio.fm_mono = Some(false);
+                ui.radio.fm_wide = Some(false);
+                m.playback = reborn_core::PlaybackState::Playing;
+                ui.model_action(m, reborn_core::Action::ContextMenu);
+                m.navigation.modal_focus = 2;
+            },
+        ),
+        case("68e-fm-long-text", at(Screen::NowPlaying, ""), |ui, m| {
+            let station = reborn_platform::fm::station(103_000, Some("TESTFM"));
+            let mut track = reborn_core::Track::radio(&station);
+            track.artist = "Stereo".into();
+            let _ = m.replace_queue(vec![track], 0);
+            ui.radio.now = Some(station);
+            // A radio text of the longest kind: 64 characters.
+            ui.radio.fm_text =
+                Some("EXAMPLE MOTORS, sales + service = example.com, call us on 555 0100".into());
+            m.playback = reborn_core::PlaybackState::Playing;
+        }),
+        case("68d-fm-now-playing", at(Screen::NowPlaying, ""), |ui, m| {
+            let station = fm_found().remove(2);
+            let mut track = reborn_core::Track::radio(&station);
+            track.artist = "Stereo".into();
+            let _ = m.replace_queue(vec![track], 0);
+            ui.radio.now = Some(station);
+            ui.radio.fm_text =
+                Some("CHARLIE Radio - Music from all over the world - all day long".into());
+            m.position_ms = 74_000;
+            m.playback = reborn_core::PlaybackState::Playing;
         }),
         case(
             "68b-fm-searching",
@@ -128,6 +201,17 @@ fn fm_pages(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Se
             },
         ),
     ]
+}
+
+fn fm_found() -> Vec<reborn_core::RadioStation> {
+    [
+        (92_600, Some("ALPHA")),
+        (96_800, Some("BRAVO")),
+        (99_400, Some("CHARLIE")),
+        (104_500, None),
+    ]
+    .map(|(khz, name)| reborn_platform::fm::station(khz, name))
+    .to_vec()
 }
 
 /// Settings → Library with its Wi-Fi Share row, and the share page running and without Wi-Fi.

@@ -38,7 +38,14 @@ pub fn home(
     let current = m.current();
     if let Some(t) = current {
         c.glow(360., 172., 150., 160., alpha(cover, 0x46));
-        art_quad(c, 266., 58., 180., has_art, Some(t));
+        if t.is_radio() && !has_art {
+            // A station without a logo: its initials or FM frequency, as on
+            // Now Playing, not the music note.
+            let name = crate::views_playing::station_tile_name(ui, t);
+            components::initials_tile(c, &name, 266., 58., 180.);
+        } else {
+            art_quad(c, 266., 58., 180., has_art, Some(t));
+        }
         // As wide as the line below: a long title ran into the menu.
         c.text_center(
             356.,
@@ -47,12 +54,17 @@ pub fn home(
             Face::S15,
             color::TEXT,
         );
-        let sub = format!(
-            "{}  ·  {} / {}",
-            crate::names_or_unknown(&t.artist),
-            components::time(m.position_ms),
-            components::time(t.duration_ms)
-        );
+        // A station has no length: LIVE and the listening time, not "0:00 / 0:00".
+        let sub = if t.is_radio() {
+            format!("LIVE  ·  {}", components::time(ui.shown_position(m)))
+        } else {
+            format!(
+                "{}  ·  {} / {}",
+                crate::names_or_unknown(&t.artist),
+                components::time(m.position_ms),
+                components::time(t.duration_ms)
+            )
+        };
         let shown = text::fit(Face::R11, &sub, 200.);
         c.text_center(
             356.,
@@ -77,7 +89,12 @@ pub fn home(
             272.,
             313.,
             168.,
-            components::progress(ui.shown_position(m), t.duration_ms),
+            // A station: a full wave, as on Now Playing.
+            if t.is_radio() {
+                1.
+            } else {
+                components::progress(ui.shown_position(m), t.duration_ms)
+            },
             cover,
             phase,
             amp,
