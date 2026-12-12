@@ -43,6 +43,149 @@ fn the_answers_of_nslookup_are_read() {
     assert_eq!(parse_service("x\tservice = 0 0 0 .\n"), None);
 }
 
+fn server(host: &str, port: u16, tls: bool) -> SpiServer {
+    SpiServer {
+        host: host.to_owned(),
+        port,
+        tls,
+    }
+}
+
+#[test]
+fn a_broadcaster_that_requires_tls_is_asked_over_https_and_first() {
+    let spi = "_radiospi._tcp.rdns.example.org\tservice = 0 100 8443 secure.example.org.\n";
+    let epg = "_radioepg._tcp.rdns.example.org\tservice = 0 100 80 epg.example.org\n";
+    // Only radiospi: before, this broadcaster had no logo at all.
+    assert_eq!(
+        spi_candidates(Some(spi), None),
+        [server("secure.example.org", 8443, true)]
+    );
+    assert_eq!(
+        spi_candidates(None, Some(epg)),
+        [server("epg.example.org", 80, false)]
+    );
+    // Both: TLS first, the plain server after it.
+    assert_eq!(
+        spi_candidates(Some(spi), Some(epg)),
+        [
+            server("secure.example.org", 8443, true),
+            server("epg.example.org", 80, false)
+        ]
+    );
+    // radioepg on 443 was always https.
+    let epg_tls = "x\tservice = 0 0 443 epg.example.org.\n";
+    assert_eq!(
+        spi_candidates(None, Some(epg_tls)),
+        [server("epg.example.org", 443, true)]
+    );
+    // Neither, or a name that says "no such service" (target "."): nobody to ask.
+    assert!(spi_candidates(None, None).is_empty());
+    assert!(spi_candidates(Some("x\tservice = 0 0 0 .\n"), Some("Server: x\n")).is_empty());
+}
+
+#[test]
+fn one_server_is_not_asked_twice_and_a_failing_name_does_not_hide_the_other() {
+    let both = "x\tservice = 0 0 443 si.example.org.\n";
+    assert_eq!(
+        spi_candidates(Some(both), Some(both)),
+        [server("si.example.org", 443, true)]
+    );
+    let epg = "x\tservice = 0 0 80 epg.example.org.\n";
+    let timeout = || Err::<Option<String>, _>("the name server did not answer".to_owned());
+    // radiospi times out, radioepg answers: the plain server is still asked.
+    assert_eq!(
+        spi_from(timeout(), Ok(Some(epg.to_owned()))),
+        Ok(vec![server("epg.example.org", 80, false)])
+    );
+    // Nobody to ask, and a name that failed: try again later, not "no logo".
+    assert!(spi_from(timeout(), Ok(None)).is_err());
+    assert!(spi_from(Ok(None), timeout()).is_err());
+    assert_eq!(spi_from(Ok(None), Ok(None)), Ok(vec![]));
+}
+
+#[test]
+fn the_first_logo_of_the_servers_wins_and_a_server_that_failed_is_tried_again_soon() {
+    let logo = "https://epg.example.org/radiodns/example_128x128.png";
+    let bearer = "fm:5a3.5b21.09760";
+    let servers = [
+        server("a.example", 443, true),
+        server("b.example", 80, false),
+    ];
+    // What the two servers answer, and how many of them were asked.
+    let run = |a: Result<&str, ()>, b: Result<&str, ()>| {
+        let answers = [a, b];
+        let mut asked = 0;
+        let found = first_logo(&servers, bearer, |_| {
+            asked += 1;
+            answers[asked - 1]
+                .map(str::to_owned)
+                .map_err(|()| "station information not available".to_owned())
+        });
+        (found, asked)
+    };
+    // The first has it: the second is not asked.
+    assert_eq!(run(Ok(SMALL), Err(())), (Ok(Some(logo.to_owned())), 1));
+    // The first is down, the second has it.
+    assert_eq!(run(Err(()), Ok(SMALL)), (Ok(Some(logo.to_owned())), 2));
+    // The first has no logo for the station, the second does.
+    assert_eq!(run(Ok(""), Ok(SMALL)), (Ok(Some(logo.to_owned())), 2));
+    // Neither has it, and both answered: the broadcaster's answer.
+    assert_eq!(run(Ok(""), Ok(LARGE)), (Ok(None), 2));
+    // One answered without a logo but the other failed: it may have had it, ask again soon.
+    assert!(run(Err(()), Ok("")).0.is_err());
+    assert!(run(Ok(""), Err(())).0.is_err());
+    assert!(run(Err(()), Err(())).0.is_err());
+}
+
+#[test]
+fn a_busy_server_is_no_answer_and_a_missing_page_is() {
+    let read = |text: &str| page(text.as_bytes());
+    assert_eq!(read("<xml/>\n200"), Ok("<xml/>".to_owned()));
+    assert_eq!(read("a\nb\n200"), Ok("a\nb".to_owned()));
+    // Not there, refused, moved: the broadcaster's answer, no logo.
+    for status in ["404", "410", "403", "301"] {
+        assert_eq!(
+            read(&format!("whatever\n{status}")),
+            Ok(String::new()),
+            "{status}"
+        );
+    }
+    // Busy, rate-limited, failing, or nothing said: again in minutes.
+    for status in ["408", "429", "500", "503", "000", ""] {
+        assert!(read(&format!("whatever\n{status}")).is_err(), "{status}");
+    }
+    assert!(read("").is_err());
+    // Too big a page is no logo, not an error.
+    let big = format!("{}\n200", "x".repeat(SI_MAX_BYTES + 1));
+    assert_eq!(read(&big), Ok(String::new()));
+}
+
+#[test]
+fn the_station_information_is_asked_for_at_the_port_the_broadcaster_names() {
+    let url = |host, port, tls| spi_url(&server(host, port, tls));
+    assert_eq!(
+        url("a.example", 80, false),
+        "http://a.example/radiodns/spi/3.1/SI.xml"
+    );
+    assert_eq!(
+        url("a.example", 443, true),
+        "https://a.example/radiodns/spi/3.1/SI.xml"
+    );
+    assert_eq!(
+        url("a.example", 8080, false),
+        "http://a.example:8080/radiodns/spi/3.1/SI.xml"
+    );
+    assert_eq!(
+        url("a.example", 8443, true),
+        "https://a.example:8443/radiodns/spi/3.1/SI.xml"
+    );
+    // TLS on the plain port is not the default port of https.
+    assert_eq!(
+        url("a.example", 80, true),
+        "https://a.example:80/radiodns/spi/3.1/SI.xml"
+    );
+}
+
 #[test]
 fn only_a_real_answer_is_a_verdict_on_the_name() {
     let found = "Address:\t192.0.2.1:53\n\nx.fm.radiodns.org\tcanonical name = rdns.example.org\n";

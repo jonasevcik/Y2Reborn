@@ -4,9 +4,11 @@
 //! of the PI and the extended country code, `de0` for Germany) is looked up in three steps:
 //!
 //! 1. `CNAME <khz/10 in five digits>.<pi>.<gcc>.fm.radiodns.org` names the broadcaster's host,
-//! 2. `SRV _radioepg._tcp.<host>` names the server of its station information,
+//! 2. `SRV _radiospi._tcp.<host>` names a server of its station information that requires TLS,
+//!    `SRV _radioepg._tcp.<host>` one that does not (both are asked, the TLS one first),
 //! 3. `<server>/radiodns/spi/3.1/SI.xml` lists its services; the one with the bearer
-//!    `fm:<gcc>.<pi>.<khz/10>` carries its logos, square ones among them.
+//!    `fm:<gcc>.<pi>.<khz/10>` carries its logos, square ones among them. The next server is asked
+//!    when one does not answer or has no logo for the station.
 //!
 //! The DNS questions go to the system's `nslookup` (the player has no resolver library for
 //! CNAME or SRV), the download to the same `curl` the radio directory uses. Everything here blocks
@@ -75,17 +77,13 @@ pub fn logo(khz: u32, pi: u16, eccs: &[u8]) -> Result<Found, String> {
             continue;
         };
         registered = true;
-        let Some((server, port)) = radio_epg(&host)? else {
+        let servers = spi_servers(&host)?;
+        if servers.is_empty() {
             continue;
-        };
-        let scheme = if port == 443 { "https" } else { "http" };
-        let url = if port == 80 || port == 443 {
-            format!("{scheme}://{server}/radiodns/spi/3.1/SI.xml")
-        } else {
-            format!("{scheme}://{server}:{port}/radiodns/spi/3.1/SI.xml")
-        };
-        let xml = service_information(&url)?;
-        return Ok(match square_logo(&xml, &bearer(khz, pi, &country)) {
+        }
+        let bearer = bearer(khz, pi, &country);
+        let first = first_logo(&servers, &bearer, |s| service_information(&spi_url(s)))?;
+        return Ok(match first {
             Some(logo) => Found::Logo(logo, ecc),
             None => Found::NoLogo,
         });
@@ -149,8 +147,91 @@ fn canonical_name(name: &str) -> Result<Option<String>, String> {
     Ok(nslookup("CNAME", name)?.and_then(|text| parse_canonical(&text)))
 }
 
-fn radio_epg(host: &str) -> Result<Option<(String, u16)>, String> {
-    Ok(nslookup("SRV", &format!("_radioepg._tcp.{host}"))?.and_then(|text| parse_service(&text)))
+/// A server of the broadcaster's station information.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SpiServer {
+    host: String,
+    port: u16,
+    /// It is asked over HTTPS.
+    tls: bool,
+}
+
+/// The servers to ask for the station information, the one that requires TLS first: what
+/// `nslookup` printed for the broadcaster's `_radiospi._tcp` (HTTPS) and `_radioepg._tcp` (HTTP,
+/// or HTTPS on port 443) names, `None` for a name that does not exist. One server is not asked twice.
+fn spi_candidates(radiospi: Option<&str>, radioepg: Option<&str>) -> Vec<SpiServer> {
+    let tls = radiospi
+        .and_then(parse_service)
+        .map(|(host, port)| SpiServer {
+            host,
+            port,
+            tls: true,
+        });
+    let plain = radioepg
+        .and_then(parse_service)
+        .map(|(host, port)| SpiServer {
+            host,
+            port,
+            tls: port == 443,
+        })
+        .filter(|plain| tls.as_ref() != Some(plain));
+    tls.into_iter().chain(plain).collect()
+}
+
+/// The servers of a broadcaster. A name server that fails on one of the two names does not hide
+/// the other's servers; only when it leaves nobody to ask is that an error to try again later.
+fn spi_servers(host: &str) -> Result<Vec<SpiServer>, String> {
+    let ask = |service: &str| nslookup("SRV", &format!("{service}.{host}"));
+    spi_from(ask("_radiospi._tcp"), ask("_radioepg._tcp"))
+}
+
+fn spi_from(
+    radiospi: Result<Option<String>, String>,
+    radioepg: Result<Option<String>, String>,
+) -> Result<Vec<SpiServer>, String> {
+    let servers = spi_candidates(
+        radiospi.as_ref().ok().and_then(|t| t.as_deref()),
+        radioepg.as_ref().ok().and_then(|t| t.as_deref()),
+    );
+    match (servers.is_empty(), radiospi.err().or(radioepg.err())) {
+        (true, Some(e)) => Err(e),
+        _ => Ok(servers),
+    }
+}
+
+/// The first logo the servers give, asked in order through `fetch` (the station information of a
+/// server, or why not). A server that does not answer, or whose information has no logo for the
+/// station, leaves the next to try. With no logo anywhere, a server that failed makes it an error
+/// to try again soon (another's answer does not settle what the failed one would have said).
+fn first_logo(
+    servers: &[SpiServer],
+    bearer: &str,
+    mut fetch: impl FnMut(&SpiServer) -> Result<String, String>,
+) -> Result<Option<String>, String> {
+    let mut failure = None;
+    for server in servers {
+        match fetch(server) {
+            Ok(xml) => {
+                if let Some(logo) = square_logo(&xml, bearer) {
+                    return Ok(Some(logo));
+                }
+            }
+            Err(e) => failure = Some(e),
+        }
+    }
+    failure.map_or(Ok(None), Err)
+}
+
+/// Where a server keeps the station information (the port is left out when it is the scheme's).
+fn spi_url(server: &SpiServer) -> String {
+    let SpiServer { host, port, tls } = server;
+    let scheme = if *tls { "https" } else { "http" };
+    let default = if *tls { 443 } else { 80 };
+    if *port == default {
+        format!("{scheme}://{host}/radiodns/spi/3.1/SI.xml")
+    } else {
+        format!("{scheme}://{host}:{port}/radiodns/spi/3.1/SI.xml")
+    }
 }
 
 /// "…\tcanonical name = rdns.example.org" -> "rdns.example.org".
@@ -179,22 +260,40 @@ fn parse_service(text: &str) -> Option<(String, u16)> {
 }
 
 fn service_information(url: &str) -> Result<String, String> {
+    // The HTTP status follows the page on a line of its own: curl's `--fail` would not tell a page
+    // that is not there from a server that is busy.
     let output = radio::curl_command()
-        .args(["--fail", "--connect-timeout", "8", "--max-time", "20"])
+        .args(["--connect-timeout", "8", "--max-time", "20"])
+        .args(["--write-out", "\n%{http_code}"])
         .args(["--max-filesize", &SI_MAX_BYTES.to_string(), "--", url])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
         .map_err(|e| format!("network tool unavailable: {e}"))?;
-    // A page that is not there (HTTP error, curl 22) or too big (63) is the broadcaster's answer,
-    // not a network failure: no logo, asked again after the pause.
-    if matches!(output.status.code(), Some(22 | 63)) || output.stdout.len() > SI_MAX_BYTES {
+    // A page that is too big (curl 63) is the broadcaster's answer, not a network failure: no logo.
+    if output.status.code() == Some(63) {
         return Ok(String::new());
     }
     if !output.status.success() {
         return Err("station information not available".into());
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    page(&output.stdout)
+}
+
+/// The page of a curl answer that ends with its HTTP status line. A page that is not there (404),
+/// refused, moved or too big is the broadcaster's answer: no logo, asked again after the pause. A
+/// server that is busy or failing (408, 429, 5xx) or sends no status is no answer: try again soon.
+fn page(answer: &[u8]) -> Result<String, String> {
+    let at = answer.iter().rposition(|b| *b == b'\n').unwrap_or(0);
+    let (body, status) = answer.split_at(at);
+    let status: u16 = String::from_utf8_lossy(status).trim().parse().unwrap_or(0);
+    match status {
+        200..=299 if body.len() <= SI_MAX_BYTES => Ok(String::from_utf8_lossy(body).into_owned()),
+        0 | 408 | 429 | 500..=599 => {
+            Err(format!("station information not available (HTTP {status})"))
+        }
+        _ => Ok(String::new()),
+    }
 }
 
 /// The attributes of one tag, in any order and over any number of lines.

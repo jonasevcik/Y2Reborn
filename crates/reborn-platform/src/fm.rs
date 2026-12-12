@@ -124,19 +124,31 @@ pub struct StationId {
     /// The logo's address, from the station's broadcaster (RadioDNS).
     #[serde(default)]
     pub logo: Option<String>,
-    /// When the broadcaster was last asked and had nothing (seconds since 1970); 0 never.
+    /// When the broadcaster was last asked (seconds since 1970); 0 never. An old file may hold a
+    /// logo with 0: it is asked once more.
     #[serde(default)]
     pub tried: u64,
 }
 
 /// How long a station that had no logo is left alone before its broadcaster is asked again.
 pub const LOGO_RETRY_SECONDS: u64 = 3 * 24 * 3600;
+/// How long a logo found is trusted before its broadcaster is asked again (the old one stays on
+/// screen meanwhile and when the answer does not come).
+pub const LOGO_REFRESH_SECONDS: u64 = 30 * 24 * 3600;
 
 impl StationId {
-    /// The broadcaster is worth asking: no logo yet, and not asked lately.
+    /// How long after the last question the broadcaster is worth asking again.
+    pub fn retry_interval(&self) -> u64 {
+        if self.logo.is_some() {
+            LOGO_REFRESH_SECONDS
+        } else {
+            LOGO_RETRY_SECONDS
+        }
+    }
+
+    /// The broadcaster is worth asking: never asked, or not asked for the interval of its answer.
     pub fn wants_lookup(&self, now: u64) -> bool {
-        self.logo.is_none()
-            && (self.tried == 0 || now.saturating_sub(self.tried) >= LOGO_RETRY_SECONDS)
+        self.tried == 0 || now.saturating_sub(self.tried) >= self.retry_interval()
     }
 }
 
@@ -592,15 +604,20 @@ mod tests {
     }
 
     #[test]
-    fn a_station_is_asked_for_its_logo_until_it_has_one_and_again_after_a_pause() {
+    fn a_station_is_asked_for_its_logo_and_again_after_a_pause_that_is_longer_once_it_has_one() {
         let day = 24 * 3600;
         let mut id = StationId::default();
         assert!(id.wants_lookup(1_000));
         id.tried = 1_000_000;
         assert!(!id.wants_lookup(1_000_000 + 2 * day));
         assert!(id.wants_lookup(1_000_000 + 3 * day));
+        // A logo found is trusted for a month, then asked again.
         id.logo = Some("https://example.org/logo.png".to_owned());
-        assert!(!id.wants_lookup(1_000_000 + 30 * day));
+        assert!(!id.wants_lookup(1_000_000 + 29 * day));
+        assert!(id.wants_lookup(1_000_000 + 30 * day));
+        // A file from before the refresh: a logo that was never dated is asked once.
+        id.tried = 0;
+        assert!(id.wants_lookup(1_000));
     }
 
     #[test]
