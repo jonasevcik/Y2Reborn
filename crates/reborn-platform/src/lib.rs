@@ -5,6 +5,7 @@ pub mod client;
 pub mod codecs;
 pub mod contract;
 pub mod fm;
+pub mod fm_info;
 pub mod fm_logos;
 pub mod geo;
 pub mod haptics;

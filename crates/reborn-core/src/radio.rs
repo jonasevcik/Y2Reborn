@@ -34,6 +34,9 @@ pub struct RadioStation {
     pub votes: u32,
     #[serde(default)]
     pub clicks: u32,
+    /// What the station's broadcaster says about it (an FM station's, from RadioDNS).
+    #[serde(default)]
+    pub description: String,
 }
 /// "98.1 MHz" (two decimals only on the 50 kHz raster: "98.15 MHz").
 pub fn mhz(khz: u32) -> String {
@@ -62,7 +65,8 @@ impl RadioStation {
             None => self.name.as_str().into(),
         }
     }
-    fn fm_khz(&self) -> Option<u32> {
+    /// The frequency in kHz of an FM station.
+    pub fn fm_khz(&self) -> Option<u32> {
         self.url.strip_prefix("fm:")?.parse().ok()
     }
     /// The station's genres from its tags, capitalised, at most `n`.

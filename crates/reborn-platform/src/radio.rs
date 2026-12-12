@@ -1040,6 +1040,7 @@ pub fn stations(value: &serde_json::Value) -> Vec<Station> {
                 countrycode: text("countrycode").chars().take(2).collect(),
                 votes: s["votes"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32,
                 clicks: s["clickcount"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32,
+                description: String::new(),
             })
         })
         .collect()
