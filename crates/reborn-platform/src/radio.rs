@@ -391,7 +391,7 @@ pub fn read_headers(reader: &mut impl BufRead) -> io::Result<Response> {
 
 /// The player's curl for http(s) only: following redirects (at most five),
 /// never another protocol, its own user agent.
-fn curl_command() -> Command {
+pub(crate) fn curl_command() -> Command {
     let mut command = Command::new(curl());
     command
         .args(["--silent", "--location", "--max-redirs", "5"])
