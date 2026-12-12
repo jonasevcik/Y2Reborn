@@ -106,12 +106,50 @@ pub struct Saved {
     /// Search from 76 MHz.
     #[serde(default)]
     pub wide: bool,
+    /// What the stations' codes told, by kHz: their logo's address.
+    #[serde(default)]
+    pub ids: BTreeMap<u32, StationId>,
+    /// The extended country code a station of that first PI nibble sent (most send none).
+    #[serde(default)]
+    pub ecc: BTreeMap<u8, u8>,
+    /// The owner's own logos (`own_logo`), by kHz: the name of the logo they are kept under.
+    #[serde(skip)]
+    pub own: BTreeMap<u32, String>,
+}
+
+/// A station's programme identification and what looking up its logo came to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StationId {
+    pub pi: u16,
+    /// The logo's address, from the station's broadcaster (RadioDNS).
+    #[serde(default)]
+    pub logo: Option<String>,
+    /// When the broadcaster was last asked and had nothing (seconds since 1970); 0 never.
+    #[serde(default)]
+    pub tried: u64,
+}
+
+/// How long a station that had no logo is left alone before its broadcaster is asked again.
+pub const LOGO_RETRY_SECONDS: u64 = 3 * 24 * 3600;
+
+impl StationId {
+    /// The broadcaster is worth asking: no logo yet, and not asked lately.
+    pub fn wants_lookup(&self, now: u64) -> bool {
+        self.logo.is_none()
+            && (self.tried == 0 || now.saturating_sub(self.tried) >= LOGO_RETRY_SECONDS)
+    }
 }
 
 impl Saved {
-    /// The station as lists show it: by its name once heard.
+    /// The station as lists show it: its name once heard, its logo once known (the owner's own
+    /// before its broadcaster's).
     pub fn station(&self, khz: u32) -> RadioStation {
-        station(khz, self.names.get(&khz).map(String::as_str))
+        let mut station = station(khz, self.names.get(&khz).map(String::as_str));
+        let broadcaster = self.ids.get(&khz).and_then(|id| id.logo.clone());
+        if let Some(logo) = self.own.get(&khz).cloned().or(broadcaster) {
+            station.favicon = logo;
+        }
+        station
     }
 }
 pub fn load(path: &Path) -> Saved {
@@ -525,11 +563,44 @@ mod tests {
                 names: [(98_100, "CHARLIE".to_owned())].into(),
                 mono: true,
                 wide: false,
+                ..Saved::default()
             }
         );
         // A file from before the names and choices, and one an older version wrote back.
         fs::write(&path, r#"{"scanned":true,"stations":[98100]}"#).unwrap();
         assert!(load(&path).names.is_empty() && !load(&path).mono);
+        // The codes and logos of the stations are kept; the owner's own follow their folder.
+        let mut saved = Saved {
+            scanned: true,
+            stations: vec![98_100],
+            ..Saved::default()
+        };
+        saved.ids.insert(
+            98_100,
+            StationId {
+                pi: 0x5c40,
+                logo: Some("https://example.org/logo.png".to_owned()),
+                tried: 7,
+            },
+        );
+        saved.ecc.insert(2, 0xe2);
+        saved.own.insert(98_100, "fm-logo:98100:1".to_owned());
+        save(&path, &saved).unwrap();
+        let back = load(&path);
+        assert_eq!((&back.ids, &back.ecc), (&saved.ids, &saved.ecc));
+        assert!(back.own.is_empty());
+    }
+
+    #[test]
+    fn a_station_is_asked_for_its_logo_until_it_has_one_and_again_after_a_pause() {
+        let day = 24 * 3600;
+        let mut id = StationId::default();
+        assert!(id.wants_lookup(1_000));
+        id.tried = 1_000_000;
+        assert!(!id.wants_lookup(1_000_000 + 2 * day));
+        assert!(id.wants_lookup(1_000_000 + 3 * day));
+        id.logo = Some("https://example.org/logo.png".to_owned());
+        assert!(!id.wants_lookup(1_000_000 + 30 * day));
     }
 
     #[test]

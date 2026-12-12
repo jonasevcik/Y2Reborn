@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<serviceInformation xmlns="http://www.worlddab.org/schemas/spi/31" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" creationTime="2026-01-01T00:00:00+00:00" originator="Example XSI Generator" xml:lang="en">
+  <services>
+    <serviceProvider>
+      <shortName>EXA</shortName>
+      <mediumName>Example Media</mediumName>
+      <longName>Example Media Ltd.</longName>
+      <mediaDescription>
+        <shortDescription>Example Media Ltd.</shortDescription>
+      </mediaDescription>
+      <mediaDescription>
+        <multimedia url="https://epg.example.org/radiodns/provider_32x32.png" mimeValue="image/png" width="32" height="32"/>
+      </mediaDescription>
+      <mediaDescription>
+        <multimedia url="https://epg.example.org/radiodns/provider_128x128.png" mimeValue="image/png" width="128" height="128"/>
+      </mediaDescription>
+      <geolocation>
+        <country>XX</country>
+      </geolocation>
+    </serviceProvider>
+    <service>
+      <serviceIdentifier>example</serviceIdentifier>
+      <shortName>Example</shortName>
+      <mediumName>Example Radio</mediumName>
+      <mediaDescription>
+        <multimedia url="https://epg.example.org/radiodns/example_32x32.png" mimeValue="image/png" width="32" height="32"/>
+      </mediaDescription>
+      <mediaDescription>
+        <multimedia url="https://epg.example.org/radiodns/example_112x32.png" mimeValue="image/png" width="112" height="32"/>
+      </mediaDescription>
+      <mediaDescription>
+        <multimedia url="https://epg.example.org/radiodns/example_128x128.png" mimeValue="image/png" width="128" height="128"/>
+      </mediaDescription>
+      <mediaDescription>
+        <multimedia url="https://epg.example.org/radiodns/example_320x240.png" mimeValue="image/png" width="320" height="240"/>
+      </mediaDescription>
+      <mediaDescription>
+        <multimedia url="https://epg.example.org/radiodns/example_600x600.png" mimeValue="image/png" width="600" height="600"/>
+      </mediaDescription>
+      <bearer cost="30" id="fm:5a3.5b21.09780"/>
+      <bearer cost="30" id="fm:5a3.5b21.10580"/>
+      <bearer cost="30" id="fm:5a3.5b21.09760"/>
+      <bearer id="http://stream.example.org:8005/example" cost="70" mimeValue="audio/mp3" bitrate="128" offset="5000"/>
+      <radiodns fqdn="rdns.example.org" serviceIdentifier="example"/>
+    </service>
+  </services>
+</serviceInformation>
