@@ -178,6 +178,9 @@ impl Runtime {
         self.radio_art = None;
         self.radio_art_pending = None;
         self.art = false;
+        // The previous station's colour is not this one's: the default until its logo (if any) is
+        // decoded, which sets the colour again.
+        self.ui.accent = 0;
         self.load()?;
         if !station.uuid.is_empty() {
             // The directory counts plays for its popularity lists; best effort.

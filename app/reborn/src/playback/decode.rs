@@ -175,9 +175,9 @@ impl DecodeWorker {
                       tracks: &[Track],
                       entry_ids: &[QueueEntryId]|
          -> Result<Option<(usize, BoundDecoder)>, String> {
+            // A song without a cover sends an empty picture: the colour of the one before goes.
             if let Some(bytes) = (!tracks[index].is_radio())
-                .then(|| publish_artwork(cache, &tracks[index], decoder))
-                .flatten()
+                .then(|| publish_artwork(cache, &tracks[index], decoder).unwrap_or_default())
             {
                 let (entry_id, track_id) = (entry_ids[index], tracks[index].id);
                 let generation = job.generation;

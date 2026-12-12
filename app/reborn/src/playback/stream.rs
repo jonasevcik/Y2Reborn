@@ -12,12 +12,19 @@ pub(crate) fn emit_artwork(
     track_id: i64,
     bytes: Vec<u8>,
 ) {
-    let _ = tx.send(PlaybackEvent::Artwork {
+    let none = bytes.is_empty();
+    let event = PlaybackEvent::Artwork {
         generation,
         entry_id,
         track_id,
         bytes,
-    });
+    };
+    // "No cover" only resets a colour: never worth holding the audio thread when the queue is full.
+    if none {
+        let _ = tx.try_send(event);
+    } else {
+        let _ = tx.send(event);
+    }
 }
 
 pub(crate) fn send_before_deadline<T>(

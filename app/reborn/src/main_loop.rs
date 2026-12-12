@@ -1410,8 +1410,14 @@ impl MainLoop {
                     bytes,
                 } => {
                     if artwork_matches_current(&rt.model, generation, entry_id, track_id) {
-                        rt.ui.accent = reborn_ui::art::accent_from_rgba(&bytes);
-                        rt.show_art(bytes.to_vec(), Some((entry_id, track_id)));
+                        if bytes.is_empty() {
+                            // No cover: the default colour, not the last song's.
+                            rt.ui.accent = 0;
+                            rt.dirty.mark_render();
+                        } else {
+                            rt.ui.accent = reborn_ui::art::accent_from_rgba(&bytes);
+                            rt.show_art(bytes.to_vec(), Some((entry_id, track_id)));
+                        }
                     }
                 }
                 playback::PlaybackEvent::Core(event) => {
