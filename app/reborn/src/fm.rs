@@ -8,6 +8,7 @@
 //! so that a player without a tuner pays nothing for it.
 use crate::*;
 use reborn_platform::fm::{self, Availability};
+use reborn_platform::fm_info::Programme;
 use reborn_platform::rds;
 use reborn_platform::rds_switch::RdsSwitch;
 use reborn_ui::FmView;
@@ -445,10 +446,43 @@ impl Runtime {
         if let Some((pi, ecc)) = code {
             self.fm_code(khz, pi, ecc);
         }
+        let kind = FM.with_borrow(|state| {
+            let rds = state.rds.as_ref().filter(|r| r.khz == khz)?;
+            Some((rds.decoder.pty(), rds.decoder.pty_name().map(str::to_owned)))
+        });
+        if let Some((pty, name)) = kind {
+            self.fm_programme(khz, pty, name);
+        }
         if text.is_some() && self.ui.radio.fm_text != text {
             self.ui.radio.fm_text = text;
             self.dirty.mark_render();
         }
+    }
+
+    /// A station told what kind of programme it has: remember it, and show it on Station Info. What
+    /// it did not say this time stays as it was.
+    fn fm_programme(&mut self, khz: u32, pty: Option<u8>, name: Option<String>) {
+        let file = self.fm_file();
+        let before = FM.with_borrow_mut(|state| saved(state, &file).programme.get(&khz).cloned());
+        let mut now = before.clone().unwrap_or_default();
+        // The news or a travel report is not what the station is: it is not kept over the type
+        // it had, unless it had none.
+        if let Some(pty) = pty.filter(|&p| reborn_platform::fm_info::lasting(p) || now.pty == 0) {
+            now.pty = pty;
+        }
+        if name.is_some() {
+            now.name = name;
+        }
+        if now == Programme::default() || before.as_ref() == Some(&now) {
+            return;
+        }
+        let saved = self.fm_save(|saved| {
+            saved.programme.insert(khz, now);
+        });
+        if let Err(e) = saved {
+            self.ui.flash(e);
+        }
+        self.fm_show_facts();
     }
 
     /// A station told its name: remember it, and show it wherever the station stands.

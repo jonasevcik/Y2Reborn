@@ -1,4 +1,4 @@
-//! RadioDNS: a station's logo from its broadcaster, found by what RDS gives.
+//! RadioDNS: a station's logo and what its broadcaster says about it, found by what RDS gives.
 //!
 //! A station on `khz` with programme identification `pi` and country code `gcc` (the first nibble
 //! of the PI and the extended country code, `de0` for Germany) is looked up in three steps:
@@ -7,13 +7,15 @@
 //! 2. `SRV _radiospi._tcp.<host>` names a server of its station information that requires TLS,
 //!    `SRV _radioepg._tcp.<host>` one that does not (both are asked, the TLS one first),
 //! 3. `<server>/radiodns/spi/3.1/SI.xml` lists its services; the one with the bearer
-//!    `fm:<gcc>.<pi>.<khz/10>` carries its logos, square ones among them. The next server is asked
-//!    when one does not answer or has no logo for the station.
+//!    `fm:<gcc>.<pi>.<khz/10>` carries its logos, square ones among them, and a description, a website,
+//!    genres and the country. The next server is asked when one does not answer or has no logo for
+//!    the station.
 //!
 //! The DNS questions go to the system's `nslookup` (the player has no resolver library for
 //! CNAME or SRV), the download to the same `curl` the radio directory uses. Everything here blocks
 //! and belongs in a worker thread.
 use crate::radio;
+use serde::{Deserialize, Serialize};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -56,20 +58,43 @@ fn bearer(khz: u32, pi: u16, country: &str) -> String {
     format!("fm:{country}.{pi:04x}.{}", frequency(khz))
 }
 
+/// What a broadcaster says about one of its services, besides its logo.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct About {
+    /// A sentence or two (its short description, or the start of its long one).
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub website: Option<String>,
+    /// The genres as the broadcaster names them, at most `GENRES`.
+    #[serde(default)]
+    pub genres: Vec<String>,
+    /// The country (ISO 3166 code, lower case) the broadcaster says the service is of.
+    #[serde(default)]
+    pub country: Option<String>,
+}
+
+/// A station's service as its broadcaster describes it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Service {
+    pub logo: Option<String>,
+    pub about: About,
+}
+
 /// What came of looking a station up.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Found {
-    /// Its logo, and the country code that found it.
-    Logo(String, u8),
-    /// The broadcaster is registered; its information has no square logo for the station.
-    NoLogo,
+    /// The station's service, and the country code that found it.
+    Station(Service, u8),
+    /// The broadcaster is registered; its information has no service for the station.
+    Empty,
     /// No broadcaster registered under any country code tried.
     Unknown,
 }
 
 /// Look a station up. `eccs`: the country codes to try, the likeliest first. An error is a network
 /// that did not answer (try again later); `Found::Unknown` is an answer.
-pub fn logo(khz: u32, pi: u16, eccs: &[u8]) -> Result<Found, String> {
+pub fn lookup(khz: u32, pi: u16, eccs: &[u8]) -> Result<Found, String> {
     let mut registered = false;
     for &ecc in eccs {
         let country = country(pi, ecc);
@@ -82,14 +107,14 @@ pub fn logo(khz: u32, pi: u16, eccs: &[u8]) -> Result<Found, String> {
             continue;
         }
         let bearer = bearer(khz, pi, &country);
-        let first = first_logo(&servers, &bearer, |s| service_information(&spi_url(s)))?;
+        let first = first_service(&servers, &bearer, |s| service_information(&spi_url(s)))?;
         return Ok(match first {
-            Some(logo) => Found::Logo(logo, ecc),
-            None => Found::NoLogo,
+            Some(service) => Found::Station(service, ecc),
+            None => Found::Empty,
         });
     }
     Ok(if registered {
-        Found::NoLogo
+        Found::Empty
     } else {
         Found::Unknown
     })
@@ -199,27 +224,33 @@ fn spi_from(
     }
 }
 
-/// The first logo the servers give, asked in order through `fetch` (the station information of a
-/// server, or why not). A server that does not answer, or whose information has no logo for the
-/// station, leaves the next to try. With no logo anywhere, a server that failed makes it an error
-/// to try again soon (another's answer does not settle what the failed one would have said).
-fn first_logo(
+/// The station's service as the first server that has a logo for it gives it, the servers asked in
+/// order through `fetch` (the station information of a server, or why not). A server that does not
+/// answer, or whose information has no logo for the station, leaves the next to try; a service
+/// without a logo is kept for when none has one. With no logo anywhere, a server that failed makes
+/// it an error to try again soon (another's answer does not settle what the failed one would have
+/// said).
+fn first_service(
     servers: &[SpiServer],
     bearer: &str,
     mut fetch: impl FnMut(&SpiServer) -> Result<String, String>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<Service>, String> {
     let mut failure = None;
+    let mut without_logo = None;
     for server in servers {
         match fetch(server) {
             Ok(xml) => {
-                if let Some(logo) = square_logo(&xml, bearer) {
-                    return Ok(Some(logo));
+                if let Some(found) = service(&xml, bearer) {
+                    if found.logo.is_some() {
+                        return Ok(Some(found));
+                    }
+                    without_logo.get_or_insert(found);
                 }
             }
             Err(e) => failure = Some(e),
         }
     }
-    failure.map_or(Ok(None), Err)
+    failure.map_or(Ok(without_logo), Err)
 }
 
 /// Where a server keeps the station information (the port is left out when it is the scheme's).
@@ -341,9 +372,8 @@ fn tags<'a>(xml: &'a str, name: &'a str) -> impl Iterator<Item = Vec<(&'a str, &
     })
 }
 
-/// The square PNG or JPEG logo, nearest `LOGO_SIDE`, of the service that has the bearer. A
-/// provider's logo (outside any service of the bearer) is not the station's and is not used.
-pub fn square_logo(xml: &str, bearer: &str) -> Option<String> {
+/// The `<service>` that has the bearer (not a provider, whose logo is not the station's).
+fn service_of<'a>(xml: &'a str, bearer: &str) -> Option<&'a str> {
     let mut rest = xml;
     // Services are `<service>` (not `<services>`, `<serviceProvider>`).
     while let Some(at) = rest.find("<service") {
@@ -358,27 +388,188 @@ pub fn square_logo(xml: &str, bearer: &str) -> Option<String> {
         rest = &block[end..];
         let has_bearer = tags(service, "bearer")
             .any(|a| attribute(&a, "id").is_some_and(|id| id.eq_ignore_ascii_case(bearer)));
-        if !has_bearer {
-            continue;
+        if has_bearer {
+            return Some(service);
         }
-        return tags(service, "multimedia")
-            .filter_map(|a| {
-                let url = attribute(&a, "url")?;
-                let width: u32 = attribute(&a, "width")?.parse().ok()?;
-                let height: u32 = attribute(&a, "height")?.parse().ok()?;
-                let mime = attribute(&a, "mimeValue").unwrap_or_default();
-                let lower = url.to_ascii_lowercase();
-                let picture = matches!(mime, "image/png" | "image/jpeg")
-                    || lower.ends_with(".png")
-                    || lower.ends_with(".jpg")
-                    || lower.ends_with(".jpeg");
-                (width == height && picture && url.starts_with("http"))
-                    .then(|| (width.abs_diff(LOGO_SIDE), url.to_owned()))
-            })
-            .min_by_key(|(distance, _)| *distance)
-            .map(|(_, url)| url);
     }
     None
+}
+
+/// The square PNG or JPEG logo, nearest `LOGO_SIDE`, of the service that has the bearer. A
+/// provider's logo (outside any service of the bearer) is not the station's and is not used.
+pub fn square_logo(xml: &str, bearer: &str) -> Option<String> {
+    logo_in(service_of(xml, bearer)?)
+}
+
+fn logo_in(service: &str) -> Option<String> {
+    tags(service, "multimedia")
+        .filter_map(|a| {
+            let url = attribute(&a, "url")?;
+            let width: u32 = attribute(&a, "width")?.parse().ok()?;
+            let height: u32 = attribute(&a, "height")?.parse().ok()?;
+            let mime = attribute(&a, "mimeValue").unwrap_or_default();
+            let lower = url.to_ascii_lowercase();
+            let picture = matches!(mime, "image/png" | "image/jpeg")
+                || lower.ends_with(".png")
+                || lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg");
+            (width == height && picture && url.starts_with("http"))
+                .then(|| (width.abs_diff(LOGO_SIDE), url.to_owned()))
+        })
+        .min_by_key(|(distance, _)| *distance)
+        .map(|(_, url)| url)
+}
+
+/// The service that has the bearer: its square logo, and what the broadcaster says about it.
+pub fn service(xml: &str, bearer: &str) -> Option<Service> {
+    let block = service_of(xml, bearer)?;
+    Some(Service {
+        logo: logo_in(block),
+        about: about_in(block),
+    })
+}
+
+/// The longest description kept (the short description of the standard has 180 characters).
+const DESCRIPTION_CHARS: usize = 180;
+/// The most genres kept.
+const GENRES: usize = 3;
+
+fn about_in(service: &str) -> About {
+    let description = texts(service, "shortDescription")
+        .into_iter()
+        .next()
+        .or_else(|| texts(service, "longDescription").into_iter().next())
+        .map(|text| shortened(&text, DESCRIPTION_CHARS));
+    // The first address on the web (a service may also name a mail address or a phone number).
+    let website = tags(service, "link")
+        .filter_map(|a| attribute(&a, "uri").map(unescape))
+        .find(|uri| uri.starts_with("http://") || uri.starts_with("https://"));
+    let mut genres: Vec<String> = vec![];
+    for genre in texts(service, "genre") {
+        let genre = genre.replace(',', " ");
+        let genre = genre.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !genre.is_empty()
+            && genre.chars().count() <= 40
+            && !genres.iter().any(|g| g.eq_ignore_ascii_case(&genre))
+            && genres.len() < GENRES
+        {
+            genres.push(genre);
+        }
+    }
+    let country = texts(service, "country")
+        .into_iter()
+        .next()
+        .map(|c| c.to_ascii_lowercase())
+        .filter(|c| c.len() == 2 && c.chars().all(|c| c.is_ascii_lowercase()));
+    About {
+        description,
+        website,
+        genres,
+        country,
+    }
+}
+
+/// The text of every element of that name, tags inside it dropped, blanks made single.
+fn texts(xml: &str, name: &str) -> Vec<String> {
+    let open = format!("<{name}");
+    let close = format!("</{name}>");
+    let mut found = vec![];
+    let mut rest = xml;
+    while let Some(at) = rest.find(&open) {
+        let tag = &rest[at + open.len()..];
+        rest = tag;
+        // `<genre` but not `<genreX`.
+        if !tag.starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/') {
+            continue;
+        }
+        let Some(start) = tag.find('>') else {
+            break;
+        };
+        // An empty element (`<genre href="..."/>`) has no text.
+        if tag[..start].ends_with('/') {
+            continue;
+        }
+        let inner = &tag[start + 1..];
+        let end = inner.find(&close).unwrap_or(inner.len());
+        let mut text = String::new();
+        let mut in_tag = false;
+        for c in inner[..end].chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                c if !in_tag => text.push(c),
+                _ => {}
+            }
+        }
+        let text = unescape(&text)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if !text.is_empty() {
+            found.push(text);
+        }
+        rest = &inner[end..];
+    }
+    found
+}
+
+/// The five named references and the numeric ones of XML.
+fn unescape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let reference = &rest[at + 1..];
+        let decoded = reference.find(';').filter(|end| *end <= 8).and_then(|end| {
+            let name = &reference[..end];
+            let c = match name {
+                "amp" => '&',
+                "lt" => '<',
+                "gt" => '>',
+                "quot" => '"',
+                "apos" => '\'',
+                _ => {
+                    let number = name.strip_prefix('#')?;
+                    let code = match number.strip_prefix(['x', 'X']) {
+                        Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                        None => number.parse().ok()?,
+                    };
+                    char::from_u32(code)?
+                }
+            };
+            Some((c, end))
+        });
+        match decoded {
+            Some((c, end)) => {
+                out.push(c);
+                rest = &reference[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = reference;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// At most `limit` characters, cut after a whole word with an ellipsis.
+fn shortened(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_owned();
+    }
+    let cut: String = text.chars().take(limit - 1).collect();
+    // The cut is whole when a blank follows it; else the word it ends in is dropped.
+    let ends_a_word = text.chars().nth(limit - 1).is_some_and(char::is_whitespace);
+    let whole = match cut.rsplit_once(' ') {
+        Some((head, _)) if !ends_a_word => head,
+        _ => cut.as_str(),
+    };
+    format!(
+        "{}…",
+        whole.trim_end_matches([',', ';', ':', '.', '-', ' '])
+    )
 }
 
 #[cfg(test)]

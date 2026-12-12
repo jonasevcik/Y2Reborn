@@ -5638,6 +5638,61 @@ fn station_info_shows_a_station_and_plays_or_saves_it() {
 }
 
 #[test]
+fn station_info_of_an_fm_station_shows_its_frequency_and_what_it_told() {
+    let ui = &mut radios();
+    let m = app(Screen::RadioInfo);
+    let mut fm = reborn_core::RadioStation {
+        name: "EXAMPLE".into(),
+        url: "fm:98100".into(),
+        ..reborn_core::RadioStation::default()
+    };
+    // Heard nothing yet: the frequency, and no empty label or invented fact.
+    ui.radio.info = Some(fm.clone());
+    let facts = crate::views_radio::station_facts(&fm);
+    assert_eq!(facts, [("Frequency", "98.1 MHz".to_owned())]);
+    let text = drawn_text(&ui.draw(&m, &m.library.tracks.clone(), false));
+    assert!(
+        text.contains("EXAMPLE") && text.contains("98.1 MHz"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Votes") && !text.contains("Language"),
+        "{text}"
+    );
+    // What RDS and the broadcaster said.
+    fm.tags = "Jazz Rock,Rock music".into();
+    fm.country = "Finland".into();
+    fm.homepage = "https://www.radio.example.org/live".into();
+    fm.description = "Music for the day, and the news at the hour.".into();
+    ui.radio.info = Some(fm.clone());
+    let facts = crate::views_radio::station_facts(&fm);
+    assert_eq!(
+        facts,
+        [
+            ("Frequency", "98.1 MHz".to_owned()),
+            ("Country", "Finland".to_owned()),
+            ("Genres", "Jazz Rock, Rock Music".to_owned()),
+            ("Homepage", "radio.example.org".to_owned()),
+        ]
+    );
+    let text = drawn_text(&ui.draw(&m, &m.library.tracks.clone(), false));
+    for shown in [
+        "98.1 MHz",
+        "Finland",
+        "Jazz Rock, Rock Music",
+        "radio.example.org",
+        "Music for the day",
+    ] {
+        assert!(text.contains(shown), "{shown}: {text}");
+    }
+    // A description too long for its place is cut, not run into the buttons.
+    fm.description = "word ".repeat(200);
+    ui.radio.info = Some(fm);
+    let text = drawn_text(&ui.draw(&m, &m.library.tracks.clone(), false));
+    assert!(text.contains('…'), "{text}");
+}
+
+#[test]
 fn radio_stations_play_mark_favorites_and_offer_options() {
     use reborn_core::RadioRequest;
     let mut ui = radios();

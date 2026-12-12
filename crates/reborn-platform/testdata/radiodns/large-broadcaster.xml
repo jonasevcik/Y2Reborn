@@ -32,6 +32,12 @@
 				<multimedia height="240" width="320" type="logo_unrestricted"
                             url="https://static.example.net/radiodns/logo/a/4_320_240.png"/>
 			</mediaDescription>
+			<mediaDescription>
+				<longDescription xml:lang="en">
+					Example-A broadcasts across the whole of Exampleland and plays
+					nothing but recordings that were made up for this test, day and night, all year long without a break, so the long description is cut.
+				</longDescription>
+			</mediaDescription>
 			<bearer
                     id="dab:5a3.2006.5c40.0"
 
