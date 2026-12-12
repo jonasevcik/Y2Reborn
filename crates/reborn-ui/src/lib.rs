@@ -410,7 +410,7 @@ pub struct RadioView {
     /// FM page: forced mono and the 76 MHz band; `None` when the kernel has no such control.
     pub fm_mono: Option<bool>,
     pub fm_wide: Option<bool>,
-    /// The radio text of the FM station playing (RDS).
+    /// What the FM station playing says (RDS): "Artist – Title" from its RT+ tags, else its radio text.
     pub fm_text: Option<String>,
 }
 impl RadioView {
