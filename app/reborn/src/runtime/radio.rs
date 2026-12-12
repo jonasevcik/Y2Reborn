@@ -19,6 +19,30 @@ fn fm_zap_list(
     found
 }
 
+/// The list Previous/Next move through for an internet station that nothing remembers the list
+/// of (resumed after a restart, or started outside any list): the Favorites if it is one of them,
+/// else the owner's own stations (`own` is read only then). `None` when it is in neither.
+fn resume_zap_list(
+    key: &str,
+    favorites: &[reborn_core::RadioStation],
+    own: impl FnOnce() -> Vec<reborn_core::RadioStation>,
+) -> Option<Vec<reborn_core::RadioStation>> {
+    if position(favorites, key).is_some() {
+        return Some(favorites.to_vec());
+    }
+    Some(own()).filter(|own| position(own, key).is_some())
+}
+
+/// What `RadioStation::key` gives for the station a radio track was made from: the directory
+/// UUID (`Track::radio` keeps it in `filename`), else the address.
+fn track_key(track: &Track) -> String {
+    if track.filename.is_empty() {
+        track.path.to_string_lossy().into_owned()
+    } else {
+        track.filename.clone()
+    }
+}
+
 impl Runtime {
     /// Internet radio requests from the Radio screens and Now Playing.
     pub(crate) fn radio(&mut self, request: reborn_core::RadioRequest) -> Result<(), String> {
@@ -261,14 +285,23 @@ impl Runtime {
     /// list it was started from, for FM else of the tuner's stations.
     pub(crate) fn zap(&mut self, delta: i32) -> Result<bool, String> {
         // A station resumed after a restart is only in the queue.
-        let queued = self.model.current().map(|t| t.path.to_string_lossy());
+        let queued = self.model.current().filter(|t| t.is_radio());
         let current = match (&self.radio_current, queued) {
-            (_, Some(url)) if reborn_platform::fm::is_fm(&url) => url.into_owned(),
+            (_, Some(track)) if reborn_platform::fm::is_fm(&track.path.to_string_lossy()) => {
+                track.path.to_string_lossy().into_owned()
+            }
             (Some(station), _) => station.key().to_owned(),
+            (None, Some(track)) => track_key(track),
             _ => return Ok(false),
         };
-        if reborn_platform::fm::is_fm(&current) && position(&self.radio_list, &current).is_none() {
-            self.radio_list = fm_zap_list(self.fm_stations(), &current);
+        if position(&self.radio_list, &current).is_none() {
+            if reborn_platform::fm::is_fm(&current) {
+                self.radio_list = fm_zap_list(self.fm_stations(), &current);
+            } else if let Some(list) = resume_zap_list(&current, &self.radio_favorites, || {
+                reborn_platform::radio::own_stations(&self.storage_roots())
+            }) {
+                self.radio_list = list;
+            }
         }
         let Some(at) = position(&self.radio_list, &current) else {
             return Ok(false);
@@ -361,5 +394,54 @@ mod tests {
             urls(fm_zap_list(found, "fm:99400")),
             ["fm:87600", "fm:98100", "fm:99400", "fm:104000"]
         );
+    }
+
+    fn stream(uuid: &str, url: &str) -> reborn_core::RadioStation {
+        reborn_core::RadioStation {
+            uuid: uuid.into(),
+            name: format!("Station {url}"),
+            url: url.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_resumed_station_is_found_by_the_key_its_track_keeps() {
+        for station in [
+            stream("u-1", "http://a.example/live"),
+            stream("", "http://b.example/live"),
+        ] {
+            assert_eq!(track_key(&Track::radio(&station)), station.key());
+        }
+    }
+
+    #[test]
+    fn a_resumed_station_zaps_through_favorites_else_the_owners_own_list() {
+        let favorites = vec![
+            stream("u-1", "http://a.example"),
+            stream("u-2", "http://b.example"),
+        ];
+        let own = || {
+            vec![
+                stream("", "http://c.example"),
+                stream("", "http://d.example"),
+            ]
+        };
+        let keys = |list: Option<Vec<reborn_core::RadioStation>>| {
+            list.map(|l| l.iter().map(|s| s.key().to_owned()).collect::<Vec<_>>())
+        };
+        // A favorite: its list, and the owner's folder is not even read.
+        let never = || -> Vec<reborn_core::RadioStation> { panic!("read the own list") };
+        assert_eq!(
+            keys(resume_zap_list("u-2", &favorites, never)),
+            keys(Some(favorites.clone()))
+        );
+        // Not a favorite, but in the owner's folder (keyed by its address).
+        assert_eq!(
+            keys(resume_zap_list("http://d.example", &favorites, own)),
+            keys(Some(own()))
+        );
+        // In neither: nothing to move through.
+        assert!(resume_zap_list("u-9", &favorites, own).is_none());
     }
 }
