@@ -66,9 +66,13 @@ pub fn now_playing(
 
     if radio {
         let w = components::live_pill(c, 222., 61., "LIVE");
-        // An FM station's name is the title below: not twice.
+        // An FM station's name is the title below: not twice. Its logo on the cover has taken the
+        // frequency's place there, so the label says it (unless the title is the frequency).
         let source = match &ui.radio.now {
-            Some(s) if s.is_fm() => "FM RADIO".to_owned(),
+            Some(s) if s.is_fm() => match s.fm_frequency().filter(|_| has_art) {
+                Some(frequency) => format!("FM {frequency}"),
+                None => "FM RADIO".to_owned(),
+            },
             _ => crate::track_title(t).to_uppercase(),
         };
         c.text_tracked(

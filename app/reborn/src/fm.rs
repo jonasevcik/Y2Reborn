@@ -13,6 +13,8 @@ use reborn_ui::FmView;
 use std::cell::RefCell;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
+mod logos;
+
 /// How often the tuner is asked (its signal line is a command to the chip).
 const EVERY: Duration = Duration::from_secs(2);
 /// How often the received RDS groups are collected (the kernel holds about five seconds of them).
@@ -34,6 +36,8 @@ struct State {
     checked: Option<Instant>,
     /// RDS of the station playing, while it is received.
     rds: Option<Rds>,
+    /// The question to a station's broadcaster for its logo, while it is out.
+    logo: Option<logos::Lookup>,
 }
 
 struct Rds {
@@ -148,6 +152,8 @@ impl Runtime {
     }
 
     pub(crate) fn fm_stations(&mut self) -> Vec<reborn_core::RadioStation> {
+        // The owner's own logos may have come over USB since the list was last built.
+        self.fm_own_logos();
         let file = self.fm_file();
         FM.with_borrow_mut(|state| {
             let saved = saved(state, &file);
@@ -358,6 +364,7 @@ impl Runtime {
                 self.dirty.mark_render();
             }
         }
+        self.fm_logo_tick();
         let playing = self.model.current().filter(|t| t.is_radio());
         let khz = playing.and_then(|t| fm::station_khz(&t.path.to_string_lossy()));
         self.rds_tick(khz);
@@ -365,6 +372,7 @@ impl Runtime {
             return false;
         };
         if self.ui.radio.now.is_none() {
+            self.fm_own_logos();
             let file = self.fm_file();
             let station = FM.with_borrow_mut(|state| saved(state, &file).station(khz));
             self.ui.radio.now = Some(station);
@@ -422,6 +430,13 @@ impl Runtime {
         };
         if let Some(name) = name {
             self.fm_name(khz, &name);
+        }
+        let code = FM.with_borrow(|state| {
+            let rds = state.rds.as_ref().filter(|r| r.khz == khz)?;
+            Some((rds.decoder.pi()?, rds.decoder.ecc()))
+        });
+        if let Some((pi, ecc)) = code {
+            self.fm_code(khz, pi, ecc);
         }
         if text.is_some() && self.ui.radio.fm_text != text {
             self.ui.radio.fm_text = text;
@@ -563,6 +578,20 @@ mod tests {
         std::fs::write(&rds, named(b"STATION ", 16)).expect("rds");
         let heard = collect(&mut state, &file).and_then(|h| h.1);
         assert_eq!(heard.as_deref(), Some("STATION"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_code_of_the_station_is_there_for_the_logo_lookup() {
+        let (root, mut state) = tuner("code");
+        let file = root.join("fm.json");
+        let rds = state.paths.sysfs.join("rds");
+        assert_eq!(collect(&mut state, &file), Some((98_100, None, None)));
+        assert_eq!(collect(&mut state, &file), None);
+        std::fs::write(&rds, named(b"STATION ", 0)).expect("rds");
+        collect(&mut state, &file);
+        let decoder = &state.rds.as_ref().expect("receiving").decoder;
+        assert_eq!((decoder.pi(), decoder.ecc()), (Some(0x2201), None));
         let _ = std::fs::remove_dir_all(root);
     }
 

@@ -202,11 +202,14 @@ fn stations(c: &mut Canvas, ui: &Ui, m: &AppModel, rows: &[Item], interactive: b
             right -= w + 8.;
         }
         let room = right - 72.;
-        // An FM station's tile says its frequency: it has no detail line, the name sits in the middle.
-        let detail = if station.is_fm() {
-            String::new()
-        } else {
+        // An FM station's tile says its frequency, and has no detail line. With its logo on the tile
+        // the frequency moves to the line below the name (a station named by it needs no second line).
+        let detail = if !station.is_fm() {
             station_detail(station)
+        } else if station.logo_key().is_some_and(|key| ui.thumb_resident(key)) {
+            station.fm_frequency().unwrap_or_default()
+        } else {
+            String::new()
         };
         c.text_mid(
             72.,

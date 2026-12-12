@@ -2471,7 +2471,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // 09:41 UTC.
         ui.clock_fixed = Some(1_791_798_060);
         setup(&mut ui, &mut m);
-        ui.set_resident_thumbs(keys.clone());
+        // Stations whose logo a case made up (`preview-logo:`) show it, as a player that has fetched it.
+        let logos = ui
+            .radio
+            .stations
+            .iter()
+            .chain(ui.radio.now.iter())
+            .filter(|s| s.favicon.starts_with("preview-logo:"))
+            .filter_map(reborn_core::RadioStation::logo_key);
+        let resident: Vec<u64> = keys.iter().copied().chain(logos).collect();
+        ui.set_resident_thumbs(resident);
         let tracks = std::mem::take(&mut m.library.tracks);
         ui.normalize(&mut m, &tracks);
         m.library.tracks = tracks;

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<serviceInformation xmlns="http://www.worlddab.org/schemas/spi/31" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    xml:lang="en" creationTime="2026-01-01T00:00:00+00:00" originator="Example Broadcasting">
+	<services>
+		<serviceProvider>
+			<shortName>EXB</shortName>
+			<mediaDescription>
+				<multimedia height="32" width="32" type="logo_colour_square"
+                            url="https://static.example.net/radiodns/logo/general/1_32_32.jpg"/>
+			</mediaDescription>
+			<mediaDescription>
+				<multimedia height="128" width="128" type="logo_unrestricted"
+                            url="https://static.example.net/radiodns/logo/general/3_128_128.jpg"/>
+			</mediaDescription>
+		</serviceProvider>
+		<service>
+			<shortName>STATION-A</shortName>
+			<mediumName>Example-A</mediumName>
+			<mediaDescription>
+				<multimedia height="32" width="32" type="logo_colour_square"
+                            url="https://static.example.net/radiodns/logo/a/1_32_32.png"/>
+			</mediaDescription>
+			<mediaDescription>
+				<multimedia height="32" width="112" type="logo_colour_rectangle"
+                            url="https://static.example.net/radiodns/logo/a/2_112_32.png"/>
+			</mediaDescription>
+			<mediaDescription>
+				<multimedia height="128" width="128" type="logo_unrestricted"
+                            url="https://static.example.net/radiodns/logo/a/3_128_128.png"/>
+			</mediaDescription>
+			<mediaDescription>
+				<multimedia height="240" width="320" type="logo_unrestricted"
+                            url="https://static.example.net/radiodns/logo/a/4_320_240.png"/>
+			</mediaDescription>
+			<bearer
+                    id="dab:5a3.2006.5c40.0"
+
+                        cost="100"
+
+                        mimeValue="audio/mp3"
+                        />
+			<bearer
+                    id="fm:5a3.5c40.09630"
+
+                        cost="50"
+
+                        />
+			<bearer
+                    id="fm:5a3.5c40.09040"
+
+                        cost="50"
+
+                        />
+		</service>
+	</services>
+</serviceInformation>

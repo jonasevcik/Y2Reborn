@@ -10347,3 +10347,41 @@ fn battery_saver_is_a_picker_of_battery() {
     let page = crate::pages::page(&ui, &m, &m.library.tracks.clone());
     assert_eq!(page.rows[0].secondary, "On now");
 }
+
+#[test]
+fn an_fm_station_with_its_logo_says_its_frequency_beside_it_and_on_now_playing() {
+    use crate::FmView;
+    use reborn_core::RadioRequest;
+    let mut ui = radios();
+    let mut m = app(Screen::RadioStations);
+    ui.radio.last_request = Some(RadioRequest::Fm);
+    ui.radio.fm = FmView::Ready { stations: 2 };
+    let mut named = fm(99_400);
+    named.name = "CHARLIE".into();
+    named.favicon = "https://example.org/charlie.png".into();
+    let mut unnamed = fm(104_500);
+    unnamed.favicon = "https://example.org/other.png".into();
+    ui.radio
+        .set_stations_in_order(vec![named.clone(), unnamed.clone()]);
+    let tracks = m.library.tracks.clone();
+    // The logo is not here yet: the tile says the frequency ("99.4"), nothing below the name.
+    let before = drawn_text(&ui.draw(&m, &tracks, false));
+    assert!(!before.contains("99.4 MHz"), "{before}");
+    // With it on the tile, the frequency moves to the line below the name; a station named by its
+    // frequency needs no second line saying it again.
+    let logos = [named.logo_key().unwrap(), unnamed.logo_key().unwrap()];
+    ui.set_resident_thumbs(logos);
+    let after = drawn_text(&ui.draw(&m, &tracks, false));
+    assert!(after.contains("99.4 MHz"), "{after}");
+    assert_eq!(after.matches("104.5 MHz").count(), 1, "{after}");
+    // Now Playing: the label says the frequency once a logo is the cover, else "FM RADIO".
+    m.screen = Screen::NowPlaying;
+    m.replace_queue(vec![reborn_core::Track::radio(&named)], 0)
+        .unwrap();
+    ui.radio.now = Some(named);
+    let playing = drawn_text(&ui.draw(&m, &tracks, true));
+    assert!(playing.contains("FM 99.4 MHz"), "{playing}");
+    let waiting = drawn_text(&ui.draw(&m, &tracks, false));
+    assert!(waiting.contains("FM RADIO"), "{waiting}");
+    assert!(!waiting.contains("FM 99.4 MHz"), "{waiting}");
+}
