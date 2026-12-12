@@ -369,6 +369,16 @@ impl Ui {
                 Self::close_modal(m);
                 return Effect::StopPlayback;
             }
+            "radio_fm_mono" => {
+                let mono = self.radio.fm_mono != Some(true);
+                Self::close_modal(m);
+                self.flash(if mono {
+                    "Playing in mono"
+                } else {
+                    "Stereo when the signal has it"
+                });
+                return Effect::Radio(RadioRequest::FmMono(mono));
+            }
             "bt_forget" => {
                 m.navigation.modal = Some(Modal::Confirm(ConfirmAction::ForgetBluetooth));
                 m.navigation.modal_focus = 0;

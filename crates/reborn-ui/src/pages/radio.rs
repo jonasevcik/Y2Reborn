@@ -152,27 +152,79 @@ fn fm_stations(ui: &Ui) -> Page {
                 "Plug in wired headphones – their cable is the antenna – then search."
             },
         )
-        .with_rows(if searched {
-            // A player that cannot receive (the first Y2 revision) gets FM out of the way here.
-            vec![
-                row("Search Again", "radio_fm_scan", ""),
-                row("Hide FM Radio", "radio_fm_hide", ""),
+        .with_rows(
+            [
+                if searched {
+                    // A player that cannot receive (the first Y2 revision) gets FM out of the way
+                    // here.
+                    vec![
+                        row("Search Again", "radio_fm_scan", ""),
+                        row("Hide FM Radio", "radio_fm_hide", ""),
+                    ]
+                } else {
+                    vec![row("Search for Stations", "radio_fm_scan", "")]
+                },
+                // Its own Search row is already here when the tuner has no other control.
+                if r.fm_mono.is_some() || r.fm_wide.is_some() {
+                    vec![fm_tuner_entry(r)]
+                } else {
+                    vec![]
+                },
             ]
-        } else {
-            vec![row("Search for Stations", "radio_fm_scan", "")]
-        });
+            .concat(),
+        );
     }
-    let mut rows: Vec<Item> = r
-        .stations
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let detail = if r.is_favorite(s) { "Favorite" } else { "" };
-            row(&s.name, &format!("station:{i}"), detail)
-        })
-        .collect();
-    rows.push(row("Search Again", "radio_fm_scan", "Find stations here"));
+    // The tuner's own row first, so the controls are in view when the list opens (focus starts on
+    // the first station); nothing after the stations.
+    let mut rows = vec![fm_tuner_entry(r)];
+    rows.extend(
+        r.stations
+            .iter()
+            .enumerate()
+            .map(|(i, s)| row(&s.name, &format!("station:{i}"), station_line(r, s))),
+    );
     Page::rows(rows)
+}
+
+/// The FM page's way to the tuner's controls: "FM Tuner" (its state on the second line) when the
+/// kernel offers Mono or the wide band, else the search itself, the one control left.
+fn fm_tuner_entry(r: &crate::RadioView) -> Item {
+    if r.fm_mono.is_none() && r.fm_wide.is_none() {
+        return row("Search Again", "radio_fm_scan", "Find stations here");
+    }
+    let sound = r.fm_mono.map(|mono| if mono { "Mono" } else { "Stereo" });
+    let band = r.fm_wide.map(|wide| if wide { FM_WIDE } else { FM_NARROW });
+    let state: Vec<&str> = sound.into_iter().chain(band).collect();
+    row("FM Tuner", "radio_fm_tuner", state.join(" · ")).with_kind(RowKind::Chevron)
+}
+
+const FM_NARROW: &str = "87.5 – 108 MHz";
+const FM_WIDE: &str = "76 – 108 MHz";
+
+/// Settings > FM Tuner (a Customize page, opened from the FM list): the search, Mono and the wide
+/// band, each as the kind of row it is: the search opens its progress page, the other two are
+/// switches that change in place. The switches carry no note: a skin shows a row's note instead of
+/// its On/Off, so the band's range is in the hint under the page.
+pub(crate) fn fm_tuner(ui: &Ui) -> Page {
+    let r = &ui.radio;
+    let mut rows = vec![row("Search Again", "radio_fm_scan", "").with_kind(RowKind::Chevron)];
+    if let Some(mono) = r.fm_mono {
+        rows.push(row("Mono", "radio_fm_mono", "").with_kind(RowKind::Toggle(mono)));
+    }
+    if let Some(wide) = r.fm_wide {
+        rows.push(row("Wide Band", "radio_fm_band", "").with_kind(RowKind::Toggle(wide)));
+    }
+    Page::rows(rows)
+}
+
+/// Under a station in a list: where it is from, and whether it is a favorite.
+fn station_line(r: &crate::RadioView, s: &reborn_core::RadioStation) -> String {
+    let detail = crate::views_radio::station_detail(s);
+    match (r.is_favorite(s), detail.is_empty()) {
+        (false, _) => detail,
+        (true, true) => "Favorite".into(),
+        (true, false) => format!("Favorite · {detail}"),
+    }
 }
 
 pub(super) fn radio_stations(ui: &Ui) -> Page {
@@ -210,17 +262,7 @@ pub(super) fn radio_stations(ui: &Ui) -> Page {
         r.stations
             .iter()
             .enumerate()
-            .map(|(i, s)| {
-                let mut detail = crate::views_radio::station_detail(s);
-                if r.is_favorite(s) {
-                    detail = if detail.is_empty() {
-                        "Favorite".into()
-                    } else {
-                        format!("Favorite · {detail}")
-                    };
-                }
-                row(&s.name, &format!("station:{i}"), detail)
-            })
+            .map(|(i, s)| row(&s.name, &format!("station:{i}"), station_line(r, s)))
             .collect(),
     )
 }

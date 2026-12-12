@@ -9,6 +9,7 @@ use crate::apps_page;
 use crate::{
     components::output_label, BluetoothDeviceView, Item, NetworkView, RowKind, Ui, WifiStatus,
 };
+pub(crate) use radio::fm_tuner;
 use reborn_core::home::Shelves;
 use reborn_core::{
     platform::{

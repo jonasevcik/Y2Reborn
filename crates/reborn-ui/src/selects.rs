@@ -145,16 +145,37 @@ impl Ui {
                 Self::go(m, Screen::Radio, crate::RADIO_INTERNET);
                 Effect::None
             }
-            "radio_fm" => list(m, self, "FM Radio", RadioRequest::Fm),
+            "radio_fm" => {
+                // The runtime puts focus on the first station below the tuner's row once it has
+                // the list (a list without stations has no such row).
+                list(m, self, "FM Radio", RadioRequest::Fm)
+            }
+            "radio_fm_tuner" => {
+                Self::go(m, Screen::Customize, crate::customize::FM_TUNER);
+                Effect::None
+            }
             "radio_fm_scan" => {
                 self.radio.fm = crate::FmView::Scanning { progress: 0 };
                 self.radio.last_request = Some(RadioRequest::Fm);
+                // From the tuner's page: back to the list first, so Back after the search does
+                // not return to the page.
+                if m.screen == Screen::Customize
+                    && m.navigation.filter == crate::customize::FM_TUNER
+                {
+                    Self::back(m);
+                }
                 if m.screen != Screen::RadioStations {
                     Self::go(m, Screen::RadioStations, "FM Radio");
                 }
                 Effect::Radio(RadioRequest::FmScan)
             }
             "radio_fm_cancel" => Effect::Radio(RadioRequest::FmCancel),
+            "radio_fm_mono" => {
+                Effect::Radio(RadioRequest::FmMono(self.radio.fm_mono != Some(true)))
+            }
+            "radio_fm_band" => {
+                Effect::Radio(RadioRequest::FmBand(self.radio.fm_wide != Some(true)))
+            }
             "radio_fm_hide" => {
                 Self::back(m);
                 self.flash("FM Radio is hidden. Settings › Customize › Browsing brings it back.");

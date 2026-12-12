@@ -306,6 +306,24 @@ const HELP: &[Help] = &[
         "Whether Radio offers FM. Turn it off on a player that receives no FM.",
         "",
     ),
+    // FM Tuner (opened from the FM station list).
+    help(
+        "radio_fm_scan",
+        "Looks for stations again. The wired headphones are the antenna: keep them plugged in.",
+        "",
+    ),
+    help(
+        "radio_fm_mono",
+        "Plays every station in mono. Less hiss on a weak station; stereo broadcasts lose their \
+         width.",
+        "",
+    ),
+    help(
+        "radio_fm_band",
+        "Also tunes 76 – 87.4 MHz, where Japan broadcasts. Search Again afterwards to list \
+         stations there.",
+        "",
+    ),
     help(
         "scan_library",
         "Reads all your music again. Usually not needed: new files are found by themselves.",
@@ -645,6 +663,8 @@ mod tests {
         let mut ui = Ui::default();
         ui.bluetooth.name = Some("Y2Linux".into());
         ui.bluetooth.codec_choices = vec![CodecPreference::Sbc, CodecPreference::Aac];
+        ui.radio.fm_mono = Some(false);
+        ui.radio.fm_wide = Some(false);
         let mut m = AppModel::default();
         m.platform.brightness_available = true;
         let pages: &[(Screen, &str)] = &[
@@ -657,6 +677,7 @@ mod tests {
             (Screen::Customize, ""),
             (Screen::Customize, crate::customize::BROWSING),
             (Screen::Customize, crate::fast_scrolling::FAST_SCROLLING),
+            (Screen::Customize, crate::customize::FM_TUNER),
             (Screen::Customize, crate::buttons_page::BUTTONS),
             (Screen::SettingsLibrary, ""),
             (Screen::Update, ""),

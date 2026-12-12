@@ -58,17 +58,23 @@ pub fn now_playing(
         });
     } else if radio {
         // A station without a logo (yet): its initials, as in the lists.
-        components::initials_tile(c, crate::track_title(t), 26., 46., 176.);
+        let name = station_tile_name(ui, t);
+        components::initials_tile(c, &name, 26., 46., 176.);
     } else {
         components::placeholder_of(c, 26., 46., 176., 15., 0, Some(t));
     }
 
     if radio {
         let w = components::live_pill(c, 222., 61., "LIVE");
+        // An FM station's name is the title below: not twice.
+        let source = match &ui.radio.now {
+            Some(s) if s.is_fm() => "FM RADIO".to_owned(),
+            _ => crate::track_title(t).to_uppercase(),
+        };
         c.text_tracked(
             222. + w + 8.,
             61. + Face::S10.mid_offset(),
-            &text::fit(Face::S10, &crate::track_title(t).to_uppercase(), 228. - w),
+            &text::fit(Face::S10, &source, 228. - w),
             Face::S10,
             accent,
             1.4,
@@ -91,21 +97,26 @@ pub fn now_playing(
     }
     // `baseline` now sits one pitch below the last title line.
     let artist_baseline = baseline - 1.;
-    c.text(
-        222.,
-        artist_baseline,
-        &text::fit(Face::R15, &second, 236.),
-        Face::R15,
-        0xDEE1E8FF,
-    );
-    c.text(
-        222.,
-        artist_baseline + 20.,
-        &text::fit(Face::R11, &third, 236.),
-        Face::R11,
-        color::MUTED,
-    );
-    let info_cy = artist_baseline + 45.;
+    let fm = radio && ui.radio.now.as_ref().is_some_and(|s| s.is_fm());
+    let info_cy = if fm {
+        radio_text(c, ui, artist_baseline)
+    } else {
+        c.text(
+            222.,
+            artist_baseline,
+            &text::fit(Face::R15, &second, 236.),
+            Face::R15,
+            0xDEE1E8FF,
+        );
+        c.text(
+            222.,
+            artist_baseline + 20.,
+            &text::fit(Face::R11, &third, 236.),
+            Face::R11,
+            color::MUTED,
+        );
+        artist_baseline + 45.
+    };
     let source_offline = !radio
         && !m.sources.is_empty()
         && !m.sources.iter().any(|s| s.id == t.source_id && s.online);
@@ -441,6 +452,7 @@ pub(crate) fn lines(ui: &Ui, t: &Track) -> (String, String, String) {
     let station = ui.radio.now.as_ref().filter(|_| radio);
     let song = ui.radio.song.as_ref().filter(|_| radio);
     match (station, song) {
+        (Some(s), _) if s.is_fm() => fm_lines(ui, s),
         (Some(s), Some((title, artist))) => (
             title.clone(),
             if artist.is_empty() {
@@ -480,4 +492,31 @@ pub(crate) fn lines(ui: &Ui, t: &Track) -> (String, String, String) {
             crate::display_or_unknown(&t.album).to_owned(),
         ),
     }
+}
+
+/// An FM station's radio text under its name: one passage in one face, up to three lines ("Live"
+/// without one). Returns where the line below it is centred.
+fn radio_text(c: &mut Canvas, ui: &Ui, baseline: f32) -> f32 {
+    let passage = ui.radio.fm_text.as_deref().unwrap_or("Live");
+    let lines = text::wrap(Face::R15, passage, 236., 3);
+    for (i, line) in lines.iter().enumerate() {
+        c.text(222., baseline + 20. * i as f32, line, Face::R15, 0xDEE1E8FF);
+    }
+    baseline + 5. + 20. * lines.len().max(2) as f32
+}
+
+/// The name a playing station's tile is drawn from.
+pub(crate) fn station_tile_name<'a>(ui: &'a Ui, t: &'a Track) -> std::borrow::Cow<'a, str> {
+    match &ui.radio.now {
+        Some(s) => s.tile_name(),
+        None => crate::track_title(t).into(),
+    }
+}
+
+/// An FM station: its name, then its radio text over the two lines below ("Live" without one).
+fn fm_lines(ui: &Ui, s: &reborn_core::RadioStation) -> (String, String, String) {
+    let text = ui.radio.fm_text.as_deref().unwrap_or("Live");
+    let mut wrapped = text::wrap(Face::R15, text, 236., 2).into_iter();
+    let first = wrapped.next().unwrap_or_default();
+    (s.name.clone(), first, wrapped.next().unwrap_or_default())
 }
