@@ -175,9 +175,7 @@ impl Runtime {
         self.ui.radio.now = Some(station.clone());
         self.ui.radio.set_song(None);
         self.ui.radio.fm_text = None;
-        self.radio_art = None;
-        self.radio_art_pending = None;
-        self.art = false;
+        self.drop_station_picture();
         self.load()?;
         if !station.uuid.is_empty() {
             // The directory counts plays for its popularity lists; best effort.
@@ -200,6 +198,14 @@ impl Runtime {
             json!({"codec":station.codec,"bitrate":station.bitrate,"directory":!station.uuid.is_empty()}));
         self.radio_current = Some(station);
         Ok(())
+    }
+    /// Now Playing forgets the station's picture and its colour: the default until its logo (if
+    /// any) is decoded, which sets the colour again.
+    pub(crate) fn drop_station_picture(&mut self) {
+        self.radio_art = None;
+        self.radio_art_pending = None;
+        self.art = false;
+        self.ui.accent = 0;
     }
     pub(crate) fn toggle_favorite(
         &mut self,

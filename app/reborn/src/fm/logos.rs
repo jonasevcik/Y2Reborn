@@ -242,7 +242,18 @@ impl Runtime {
             }
             changed
         };
+        let picture = self.ui.radio.now.as_ref().map(|s| s.favicon.clone());
         let mut shown = self.ui.radio.now.as_mut().is_some_and(update);
+        // The playing station's logo changed or went: Now Playing loads it anew.
+        let now = self.ui.radio.now.as_ref();
+        let playing = self.model.current().filter(|t| t.is_radio());
+        if now.map(|s| &s.favicon) != picture.as_ref()
+            && now
+                .zip(playing)
+                .is_some_and(|(s, t)| t.path.to_string_lossy() == s.url)
+        {
+            self.drop_station_picture();
+        }
         shown |= self.radio_current.as_mut().is_some_and(update);
         for list in [&mut self.ui.radio.stations, &mut self.radio_list] {
             for s in list {
