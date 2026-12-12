@@ -27,6 +27,18 @@ impl Ui {
             if self.radio.now.is_some() {
                 rows.insert(1, Item::new("Station Info", "radio_info_current"));
             }
+            // An FM station on a tuner that can force Mono: the action, named for what it does.
+            if let (Some(mono), true) = (
+                self.radio.fm_mono,
+                self.radio.now.as_ref().is_some_and(|s| s.is_fm()),
+            ) {
+                let label = if mono {
+                    "Back to Stereo"
+                } else {
+                    "Play in Mono"
+                };
+                rows.insert(rows.len() - 1, Item::new(label, "radio_fm_mono"));
+            }
             return rows;
         }
         // A book: its chapters; shuffle and repeat do not apply to it.

@@ -41,6 +41,7 @@ fn entry_style(key: &str) -> (u32, Icon) {
         "radio_wifi" => (color::WARNING, Icon::Wifi),
         "radio_fm" => (0xFF9F43FF, Icon::Broadcast),
         "radio_fm_scan" => (0x6EA0FFFF, Icon::Search),
+        "radio_fm_tuner" => (0xFF9F43FF, Icon::Sliders),
         _ => (color::MUTED, Icon::Broadcast),
     }
 }
@@ -125,18 +126,19 @@ fn on_air(c: &mut Canvas, ui: &Ui, row: &Item, y: f32, selected: bool) {
     let line = match &ui.radio.song {
         Some((title, artist)) if !artist.is_empty() => format!("{artist} – {title}"),
         Some((title, _)) => title.clone(),
-        None => ui
-            .radio
-            .now
-            .as_ref()
-            .map(station_detail)
-            .unwrap_or_default(),
+        None => match &ui.radio.now {
+            Some(now) if now.is_fm() => ui.radio.fm_text.clone().unwrap_or_default(),
+            now => now.as_ref().map(station_detail).unwrap_or_default(),
+        },
     };
     c.text_mid(tx, y + 61., w - 92., &line, Face::R13, color::MUTED);
 }
 
-/// "Switzerland · Jazz".
+/// "Switzerland · Jazz"; "98.1 MHz" under an FM station known by name.
 pub fn station_detail(s: &RadioStation) -> String {
+    if let Some(frequency) = s.fm_frequency() {
+        return frequency;
+    }
     let mut parts = vec![];
     if !s.country.is_empty() {
         parts.push(s.country.clone());
@@ -167,7 +169,7 @@ fn stations(c: &mut Canvas, ui: &Ui, m: &AppModel, rows: &[Item], interactive: b
             .and_then(|i| i.parse::<usize>().ok())
             .and_then(|i| ui.radio.stations.get(i));
         let Some(station) = station else {
-            // An action below the stations (FM: Search Again).
+            // An action beside the stations (FM: the tuner's row, or Search Again).
             let (tint, icon) = entry_style(&row.key);
             components::menu_entry(c, row, y, STATION_H, tint, icon, selected);
             continue;
@@ -200,8 +202,12 @@ fn stations(c: &mut Canvas, ui: &Ui, m: &AppModel, rows: &[Item], interactive: b
             right -= w + 8.;
         }
         let room = right - 72.;
-        let detail = station_detail(station);
-        // FM stations have no detail line: the name sits in the middle.
+        // An FM station's tile says its frequency: it has no detail line, the name sits in the middle.
+        let detail = if station.is_fm() {
+            String::new()
+        } else {
+            station_detail(station)
+        };
         c.text_mid(
             72.,
             if detail.is_empty() {
@@ -319,7 +325,7 @@ fn info(c: &mut Canvas, ui: &Ui, m: &AppModel, rows: &[Item], interactive: bool)
         Some(_) => station_logo(c, ui, s, lx, ly, size),
         None => {
             station_logo(c, ui, s, -1000., -1000., 1.); // asks for the logo
-            initials_tile(c, &s.name, lx, ly, size);
+            initials_tile(c, &s.tile_name(), lx, ly, size);
         }
     }
     let x = lx + size + 20.;

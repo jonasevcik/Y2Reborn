@@ -29,7 +29,7 @@ pub mod sort;
 pub mod whats_new;
 mod zones;
 pub use names::{joined_names, split_artists, split_genres};
-pub use radio::{RadioRequest, RadioStation};
+pub use radio::{mhz, RadioRequest, RadioStation};
 use serde::{Deserialize, Serialize};
 pub use sleep::{SleepChoice, SleepItem, SleepTimer, SLEEP_MINUTES};
 use std::{
