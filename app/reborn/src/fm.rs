@@ -119,7 +119,7 @@ fn collect_rds(
         let _ = paths.set_rds(true);
     }
     let name = rds.decoder.name().map(str::to_owned);
-    let text = rds.decoder.text().map(str::to_owned);
+    let text = rds.decoder.line();
     Some((khz, name, text))
 }
 

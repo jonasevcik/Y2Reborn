@@ -5,6 +5,9 @@
 //! later-revision Y2), so nothing is believed once: only groups that carry the station's identity,
 //! and only characters that arrived twice alike. Some stations also scroll song titles through the
 //! name field, so the name shown is the one confirmed most.
+//!
+//! Radio text is free text and often an ad. Stations that send RT+ (AID 0x4BD7) tag which characters of
+//! it are the item's title and artist; that, once confirmed, is shown in its place.
 
 /// One received group: four 16-bit blocks, and which of them passed their check (A 8 … D 1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,6 +25,11 @@ const D: u8 = 1;
 const REMEMBERED: u32 = 3;
 /// Names told apart before the rest are ignored (a scrolling station sends many).
 const NAMES: usize = 24;
+/// The application identification of RT+ (RadioText Plus), sent in group 3A.
+const RT_PLUS: u16 = 0x4bd7;
+/// RT+ content types: the item's title and its artist.
+const TITLE: u8 = 1;
+const ARTIST: u8 = 4;
 
 /// The lines of `fm/rds`.
 pub fn parse(text: &str) -> Vec<Group> {
@@ -52,6 +60,7 @@ pub struct Decoder {
     country: Country,
     name: Name,
     text: Text,
+    rt_plus: RtPlus,
 }
 
 impl Decoder {
@@ -89,6 +98,29 @@ impl Decoder {
     pub fn text(&self) -> Option<&str> {
         self.text.shown.as_deref()
     }
+    /// The song the station tags in its radio text (RT+): its title and, mostly, its artist. Only
+    /// while the station says the item runs, and only with tags confirmed for this very text.
+    pub fn song(&self) -> Option<(String, Option<String>)> {
+        let text = &self.text;
+        let tags = self.rt_plus.confirmed(text.epoch)?;
+        if text.raw_epoch != text.epoch {
+            return None;
+        }
+        let part = |range: Option<(usize, usize)>| {
+            let (start, length) = range?;
+            let part = decode(text.raw.get(start..start + length)?);
+            (!part.is_empty()).then_some(part)
+        };
+        Some((part(tags.title)?, part(tags.artist)))
+    }
+    /// What to show of the station: "Artist – Title" from RT+, else its radio text.
+    pub fn line(&self) -> Option<String> {
+        match self.song() {
+            Some((title, Some(artist))) => Some(format!("{artist} – {title}")),
+            Some((title, None)) => Some(title),
+            None => self.text().map(str::to_owned),
+        }
+    }
     /// The station's programme identification (PI), once it arrived twice in a row.
     pub fn pi(&self) -> Option<u16> {
         self.identity.station
@@ -109,6 +141,7 @@ impl Decoder {
                 self.country = Country::default();
                 self.name = Name::default();
                 self.text = Text::default();
+                self.rt_plus = RtPlus::default();
             }
             Check::Same => {}
         }
@@ -123,6 +156,10 @@ impl Decoder {
             1 if !version_b && group.good & C != 0 && (c >> 12) & 7 == 0 => {
                 self.country.heard(c as u8)
             }
+            // 3A naming the group type that carries RT+.
+            3 if !version_b && group.good & D != 0 && d == RT_PLUS => {
+                self.rt_plus.announced(b as u8 & 0x1f)
+            }
             2 => {
                 let flag = b & 0x10 != 0;
                 let segment = usize::from(b & 0xf);
@@ -134,8 +171,97 @@ impl Decoder {
                     self.text.segment(flag, segment, &[c0, c1, d0, d1]);
                 }
             }
+            // The group type 3A announced: B bits 4 to 0 are the item toggle and running flags and
+            // the top of the first content type.
+            _ if group.good & (C | D) == C | D && self.rt_plus.carried_by(b) => {
+                self.rt_plus.tags(Tags::of(b, c, d), self.text.epoch)
+            }
             _ => {}
         }
+    }
+}
+
+/// RT+: which characters of the radio text are the title and the artist of the item that runs.
+#[derive(Debug, Default)]
+struct RtPlus {
+    /// The group type (type and version, 5 bits) the station announced, and one heard before it.
+    group: Option<u8>,
+    candidate: Option<u8>,
+    /// The last tags, and those heard twice alike for the text of this epoch.
+    last: Option<Tags>,
+    sure: Option<Tags>,
+    /// Confirmed tags marked other characters than the confirmed ones before them, for the same
+    /// text: the station moved on to the next item and its new text is not here yet, so these
+    /// would cut the old one. Nothing is read from RT+ until the text changes.
+    held: bool,
+    epoch: u32,
+}
+
+/// One tag group: a (start, length) range of the radio text for each kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Tags {
+    running: bool,
+    title: Option<(usize, usize)>,
+    artist: Option<(usize, usize)>,
+}
+
+impl Tags {
+    /// Block B bit 3: item running; bits 2 to 0 and block C bits 15 to 13: first content type;
+    /// C 12 to 7 and 6 to 1: its start and length - 1; C 0 and D 15 to 11: second type; D 10 to 5
+    /// and 4 to 0: its start and length - 1. The toggle (B bit 4) is not needed.
+    fn of(b: u16, c: u16, d: u16) -> Self {
+        let first = (((b & 7) << 3 | c >> 13) as u8, c >> 7 & 63, c >> 1 & 63);
+        let second = (((c & 1) << 5 | d >> 11) as u8, d >> 5 & 63, d & 31);
+        let mut tags = Self {
+            running: b & 8 != 0,
+            title: None,
+            artist: None,
+        };
+        for (kind, start, length) in [first, second] {
+            let range = Some((usize::from(start), usize::from(length) + 1));
+            match kind {
+                TITLE => tags.title = range,
+                ARTIST => tags.artist = range,
+                _ => {}
+            }
+        }
+        tags
+    }
+}
+
+impl RtPlus {
+    /// The announcement counts once two in a row agree.
+    fn announced(&mut self, code: u8) {
+        if self.candidate == Some(code) {
+            self.group = Some(code);
+        }
+        self.candidate = Some(code);
+    }
+    /// Is the group with this block B the one the station announced?
+    fn carried_by(&self, b: u16) -> bool {
+        self.group == Some((b >> 11) as u8)
+    }
+    /// Tags count once two in a row are alike, and only for the text they were heard with: a new
+    /// text (another epoch) starts over.
+    fn tags(&mut self, tags: Tags, epoch: u32) {
+        if self.epoch != epoch {
+            self.epoch = epoch;
+            self.last = None;
+            self.sure = None;
+            self.held = false;
+        }
+        if self.last == Some(tags) {
+            // Whether the item runs may change as it likes; where its words are may not.
+            let moved = |old: Tags| old.title != tags.title || old.artist != tags.artist;
+            self.held |= self.sure.is_some_and(moved);
+            self.sure = Some(tags);
+        }
+        self.last = Some(tags);
+    }
+    /// The confirmed tags of a running item for the text of this epoch.
+    fn confirmed(&self, epoch: u32) -> Option<Tags> {
+        self.sure
+            .filter(|t| t.running && self.epoch == epoch && !self.held)
     }
 }
 
@@ -260,6 +386,11 @@ struct Text {
     /// The highest segment confirmed.
     last: usize,
     shown: Option<String>,
+    /// The shown text as received (blanks kept: RT+ counts characters), and the epoch it is of.
+    raw: Vec<u8>,
+    raw_epoch: u32,
+    /// Counts the starts over, so what refers to an older text can be told.
+    epoch: u32,
 }
 
 impl Text {
@@ -280,6 +411,7 @@ impl Text {
             if self.sure[at].is_some_and(|old| old != part) {
                 self.sure = [None; 16];
                 self.last = 0;
+                self.epoch = self.epoch.wrapping_add(1);
             }
             self.sure[at] = Some(part);
             self.last = self.last.max(at);
@@ -292,6 +424,7 @@ impl Text {
         self.heard = [None; 16];
         self.sure = [None; 16];
         self.last = 0;
+        self.epoch = self.epoch.wrapping_add(1);
     }
     /// Whole once a carriage return ends it, or the station starts over (segment 0) with no gap
     /// among the confirmed segments.
@@ -311,6 +444,8 @@ impl Text {
         bytes.truncate(end.unwrap_or(bytes.len()));
         let text = decode(&bytes);
         self.shown = (!text.is_empty()).then_some(text);
+        self.raw = bytes;
+        self.raw_epoch = self.epoch;
     }
 }
 

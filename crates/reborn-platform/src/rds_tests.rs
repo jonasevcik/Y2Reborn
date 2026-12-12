@@ -265,3 +265,267 @@ fn a_country_code_counts_once_it_arrives_twice_alike() {
     }
     assert_eq!((other.pi(), other.ecc()), (Some(0x3301), Some(0xe1)));
 }
+
+/// Group 3A announcing RT+ in `code` (type and version of the group that carries its tags).
+fn rt_plus_announcement(sequence: u32, code: u16, aid: u16) -> Group {
+    Group {
+        sequence,
+        blocks: [0x2201, 0x3000 | code, 0, aid],
+        good: 15,
+    }
+}
+
+/// A tag group: (content type, start, length) twice, as the station sends it.
+fn rt_plus_tags(
+    sequence: u32,
+    code: u16,
+    running: bool,
+    first: (u16, u16, u16),
+    second: (u16, u16, u16),
+) -> Group {
+    let (t1, s1, l1) = first;
+    let (t2, s2, l2) = second;
+    let b = code << 11 | u16::from(running) << 3 | t1 >> 3;
+    let c = (t1 & 7) << 13 | s1 << 7 | (l1 - 1) << 1 | t2 >> 5;
+    let d = (t2 & 31) << 11 | s2 << 5 | (l2 - 1);
+    Group {
+        sequence,
+        blocks: [0x2201, b, c, d],
+        good: 15,
+    }
+}
+
+/// A decoder that has the text "Aria Vox - Night Train" (with `gap` blanks before the title) and
+/// feeds `rest` after it. The text is sent three times so it is confirmed.
+fn song_decoder(gap: usize, flag: u16, rest: impl FnOnce(u32) -> Vec<Group>) -> (Decoder, u32) {
+    let mut text = format!("Aria Vox -{}Night Train", " ".repeat(gap)).into_bytes();
+    while text.len() % 4 != 0 {
+        text.push(b' ');
+    }
+    let mut decoder = Decoder::default();
+    let mut sequence = 0;
+    for _ in 0..3 {
+        for (at, part) in text.chunks(4).enumerate() {
+            let part: [u8; 4] = part.try_into().unwrap();
+            decoder.feed(&[text_group(sequence, flag, at as u16, &part, false)]);
+            sequence += 1;
+        }
+    }
+    // Every group is a new one (the decoder skips sequence numbers it has read).
+    let mut groups = rest(sequence);
+    for group in &mut groups {
+        group.sequence = sequence;
+        sequence += 1;
+    }
+    decoder.feed(&groups);
+    (decoder, sequence)
+}
+
+const RT_PLUS_11A: u16 = 22;
+
+#[test]
+fn rt_plus_gives_the_artist_and_the_title() {
+    // "Aria Vox - Night Train": artist 0..8, title from 11 (one blank after the dash).
+    let (decoder, _) = song_decoder(1, 0, |s| {
+        let announce = rt_plus_announcement(s, RT_PLUS_11A, RT_PLUS);
+        let tags = |i| rt_plus_tags(s + i, RT_PLUS_11A, true, (1, 11, 11), (4, 0, 9));
+        vec![announce, announce, tags(2), tags(3)]
+    });
+    assert_eq!(
+        decoder.song(),
+        Some(("Night Train".into(), Some("Aria Vox".into())))
+    );
+    assert_eq!(decoder.line().as_deref(), Some("Aria Vox – Night Train"));
+    // The radio text is still there under it.
+    assert_eq!(decoder.text(), Some("Aria Vox - Night Train"));
+}
+
+#[test]
+fn rt_plus_counts_characters_of_the_text_as_sent_blanks_included() {
+    // Three blanks after the dash: the title starts at 13. Counted on the collapsed text it would not.
+    let (decoder, _) = song_decoder(3, 0, |s| {
+        let announce = rt_plus_announcement(s, RT_PLUS_11A, RT_PLUS);
+        let tags = |i| rt_plus_tags(s + i, RT_PLUS_11A, true, (1, 13, 11), (4, 0, 9));
+        vec![announce, announce, tags(2), tags(3)]
+    });
+    assert_eq!(decoder.line().as_deref(), Some("Aria Vox – Night Train"));
+}
+
+#[test]
+fn rt_plus_with_a_title_alone_shows_the_title() {
+    let (decoder, _) = song_decoder(1, 0, |s| {
+        let announce = rt_plus_announcement(s, RT_PLUS_11A, RT_PLUS);
+        let tags = |i| rt_plus_tags(s + i, RT_PLUS_11A, true, (1, 11, 11), (0, 0, 1));
+        vec![announce, announce, tags(2), tags(3)]
+    });
+    assert_eq!(decoder.line().as_deref(), Some("Night Train"));
+}
+
+#[test]
+fn the_radio_text_stands_when_rt_plus_gives_no_usable_title() {
+    let text = Some("Aria Vox - Night Train".to_owned());
+    let announce = |code, aid| {
+        let group = rt_plus_announcement(0, code, aid);
+        vec![group, group]
+    };
+    let tags = |code, running, first, second| {
+        let group = rt_plus_tags(0, code, running, first, second);
+        vec![group, group]
+    };
+    let (title, artist, nothing) = ((1, 11, 11), (4, 0, 9), (0, 0, 1));
+    let cases = [
+        ("no announcement", tags(RT_PLUS_11A, true, title, artist)),
+        (
+            "heard once only",
+            [
+                announce(RT_PLUS_11A, RT_PLUS),
+                tags(RT_PLUS_11A, true, title, artist)[..1].to_vec(),
+            ]
+            .concat(),
+        ),
+        (
+            "item not running",
+            [
+                announce(RT_PLUS_11A, RT_PLUS),
+                tags(RT_PLUS_11A, false, title, artist),
+            ]
+            .concat(),
+        ),
+        (
+            "artist without a title",
+            [
+                announce(RT_PLUS_11A, RT_PLUS),
+                tags(RT_PLUS_11A, true, artist, nothing),
+            ]
+            .concat(),
+        ),
+        (
+            "range outside the text",
+            [
+                announce(RT_PLUS_11A, RT_PLUS),
+                tags(RT_PLUS_11A, true, (1, 50, 11), artist),
+            ]
+            .concat(),
+        ),
+        (
+            "range of blanks",
+            [
+                announce(RT_PLUS_11A, RT_PLUS),
+                tags(RT_PLUS_11A, true, (1, 22, 2), nothing),
+            ]
+            .concat(),
+        ),
+        (
+            "another group type than announced",
+            [
+                announce(RT_PLUS_11A, RT_PLUS),
+                tags(24, true, title, artist),
+            ]
+            .concat(),
+        ),
+        (
+            "another application",
+            [
+                announce(RT_PLUS_11A, 0x4bd8),
+                tags(RT_PLUS_11A, true, title, artist),
+            ]
+            .concat(),
+        ),
+    ];
+    for (what, groups) in cases {
+        let (decoder, _) = song_decoder(1, 0, |_| groups);
+        assert_eq!(decoder.song(), None, "{what}");
+        assert_eq!(decoder.text(), text.as_deref(), "{what}");
+        assert_eq!(decoder.line(), text, "{what}");
+    }
+}
+
+#[test]
+fn rt_plus_in_another_announced_group_type_is_read_too() {
+    // 12A is type 12, version A: code 24.
+    let (decoder, _) = song_decoder(1, 0, |s| {
+        let announce = rt_plus_announcement(s, 24, RT_PLUS);
+        let tags = |i| rt_plus_tags(s + i, 24, true, (1, 11, 11), (4, 0, 9));
+        vec![announce, announce, tags(2), tags(3)]
+    });
+    assert_eq!(decoder.line().as_deref(), Some("Aria Vox – Night Train"));
+}
+
+#[test]
+fn tags_that_move_before_the_new_text_arrives_do_not_cut_the_old_one() {
+    let (mut decoder, sequence) = song_decoder(1, 0, |s| {
+        let announce = rt_plus_announcement(s, RT_PLUS_11A, RT_PLUS);
+        let tags = |i| rt_plus_tags(s + i, RT_PLUS_11A, true, (1, 11, 11), (4, 0, 9));
+        vec![announce, announce, tags(2), tags(3)]
+    });
+    assert_eq!(decoder.line().as_deref(), Some("Aria Vox – Night Train"));
+    // The next song's tags come twice before its text: they point into the old text.
+    let moved = |i| rt_plus_tags(sequence + i, RT_PLUS_11A, true, (1, 3, 5), (4, 0, 1));
+    decoder.feed(&[moved(0), moved(1), moved(2)]);
+    assert_eq!(decoder.song(), None);
+    assert_eq!(decoder.line().as_deref(), Some("Aria Vox - Night Train"));
+}
+
+#[test]
+fn a_new_text_drops_the_tags_of_the_old_one() {
+    let (mut decoder, mut sequence) = song_decoder(1, 0, |s| {
+        let announce = rt_plus_announcement(s, RT_PLUS_11A, RT_PLUS);
+        let tags = |i| rt_plus_tags(s + i, RT_PLUS_11A, true, (1, 11, 11), (4, 0, 9));
+        vec![announce, announce, tags(2), tags(3)]
+    });
+    assert!(decoder.song().is_some());
+    // Another text under the other flag: its tags (title 7..12) are not known yet, and the old ones
+    // must not cut this text.
+    let next = b"Ad: Buy now! Great deals    ";
+    for _ in 0..3 {
+        for (at, part) in next.chunks(4).enumerate() {
+            let part: [u8; 4] = part.try_into().unwrap();
+            decoder.feed(&[text_group(sequence, 1, at as u16, &part, false)]);
+            sequence += 1;
+        }
+    }
+    assert_eq!(decoder.song(), None);
+    assert_eq!(decoder.line().as_deref(), Some("Ad: Buy now! Great deals"));
+    // The new tags, twice, are believed.
+    let tags = |i| rt_plus_tags(sequence + i, RT_PLUS_11A, true, (1, 4, 8), (4, 0, 2));
+    decoder.feed(&[tags(0)]);
+    assert_eq!(decoder.song(), None, "once is not enough");
+    decoder.feed(&[tags(1)]);
+    assert_eq!(decoder.line().as_deref(), Some("Ad – Buy now!"));
+}
+
+/// Replays a capture (`REBORN_RDS_CAPTURE`: per group a leading column, then "sequence A B C D
+/// good"; a line starting with "=" begins another station) and prints, per station, what is shown
+/// and which of it came from RT+. The captures are private: not in the repository.
+#[test]
+#[ignore = "needs a capture named by REBORN_RDS_CAPTURE"]
+fn rt_plus_on_a_capture() {
+    let path = std::env::var("REBORN_RDS_CAPTURE").expect("REBORN_RDS_CAPTURE");
+    let capture = std::fs::read_to_string(path).unwrap();
+    let mut stations: Vec<Vec<&str>> = vec![vec![]];
+    for line in capture.lines() {
+        if line.starts_with('=') {
+            stations.push(vec![]);
+        } else if let Some((_, group)) = line.split_once(' ') {
+            stations.last_mut().unwrap().push(group);
+        }
+    }
+    let mut songs = 0;
+    for lines in stations {
+        let mut decoder = Decoder::default();
+        let mut shown: Vec<String> = vec![];
+        for group in parse(&lines.join("\n")) {
+            decoder.feed(&[group]);
+            if decoder.song().is_some() {
+                songs += 1;
+            }
+            if let Some(line) = decoder.line() {
+                if shown.last() != Some(&line) {
+                    shown.push(line);
+                }
+            }
+        }
+        println!("{} groups: {shown:?}", lines.len());
+    }
+    assert!(songs > 0, "no RT+ song in the capture");
+}
