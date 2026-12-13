@@ -1,13 +1,15 @@
 //! Voice Search, the parts that touch the player: the speech recognizer program and its model
 //! files, and the microphone. The matching and the flow are in Reborn's core and app.
+mod download;
 mod engine;
 mod recorder;
 
+pub use download::{tidy as tidy_download, Download, Settings as DownloadSettings};
 pub use engine::{Config, Engine, Reply, ANSWER_TIMEOUT, READY_TIMEOUT};
 pub use recorder::{MicError, Recorder};
 use std::path::{Path, PathBuf};
 
-/// Where the speech model and (until the recognizer is part of the image) its program live.
+/// Where the speech model and the downloaded recognizer program live.
 pub const FOLDER: &str = "/data/system/voice";
 /// The files of the model (Moonshine tiny, English).
 pub const MODEL_FILES: [&str; 3] = [

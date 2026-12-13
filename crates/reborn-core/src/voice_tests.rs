@@ -56,6 +56,9 @@ fn normalize_reads_the_way_it_is_said() {
     assert_eq!(normalize("Šárka Řezníčková"), "sarka reznickova");
     assert_eq!(normalize("Straße"), "strasse");
     assert_eq!(normalize("  ...  "), "");
+    // Nothing but a bracket is still the title.
+    assert_eq!(normalize("[Intro]"), "intro");
+    assert_eq!(normalize("(Untitled)"), "untitled");
 }
 
 #[test]

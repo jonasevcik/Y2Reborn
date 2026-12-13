@@ -147,6 +147,12 @@ impl Runtime {
                 self.model.settings.lastfm_scrobble = on;
                 self.checkpoint();
             }
+            Effect::SetVoiceSearch(on) => self.voice_set(on),
+            Effect::VoiceModelDownload => self.voice_model_download(),
+            Effect::VoiceModelCancel => self.voice_model_cancel(),
+            Effect::VoiceStart => self.voice_start(),
+            Effect::VoiceEnd => self.voice_end(),
+            Effect::VoicePick(at) => self.voice_pick(at),
             Effect::SetLastFmNowPlaying(on) => {
                 self.model.settings.lastfm_now_playing = on;
                 self.checkpoint();

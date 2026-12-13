@@ -170,6 +170,7 @@ impl Runtime {
             || self.playback.has_pending_start()
             || self.pending_reconfiguration.is_some()
             || self.model.library.scanning
+            || self.voice.busy()
             || self.query.is_some();
         // Headphones connected: a pause stays awake a while, so their own
         // play button can continue (asleep, the radio is off). The hold
@@ -290,6 +291,7 @@ impl Runtime {
                 PlaybackState::Playing | PlaybackState::Buffering
             )
             && !self.model.library.scanning
+            && !self.voice.busy()
             && self.query.is_none()
             && self.pending_reconfiguration.is_none()
             && self.model.platform.busy.is_none()

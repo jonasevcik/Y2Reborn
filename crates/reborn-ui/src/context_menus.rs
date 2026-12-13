@@ -20,6 +20,12 @@ impl Ui {
                     None => Effect::None,
                 }
             }
+            Some(Modal::VoiceChoices) => {
+                Self::close_modal(m);
+                key.strip_prefix("voice_pick:")
+                    .and_then(|i| i.parse().ok())
+                    .map_or(Effect::None, Effect::VoicePick)
+            }
             Some(Modal::CodecPicker) => {
                 Self::close_modal(m);
                 let preference = self
@@ -122,6 +128,7 @@ impl Ui {
                     }
                     ConfirmAction::LoudVolume => Effect::AllowLoudVolume,
                     ConfirmAction::KeepButtons => Effect::None,
+                    ConfirmAction::VoiceModel => Effect::VoiceModelDownload,
                 }
             }
             Some(Modal::ContextMenu) => self

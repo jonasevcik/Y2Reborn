@@ -230,3 +230,37 @@ fn commands_with_an_action_become_that_action() {
         assert_eq!(Command::from_key(command.key()), Some(command));
     }
 }
+
+#[test]
+fn voice_search_takes_the_play_pause_hold_only_where_it_was_unused() {
+    let hold = |layout: &Layout, layer| layout.resolve(layer, Control::PlayPause, Gesture::Hold);
+    // Off: nothing changes.
+    assert_eq!(
+        Layout::default().with_voice_search(false),
+        Layout::default()
+    );
+    // On: the menus (and so Now Playing) and the dark listen.
+    let on = Layout::default().with_voice_search(true);
+    for layer in [Layer::Menus, Layer::NowPlaying, Layer::ScreenOff] {
+        assert_eq!(hold(&on, layer), Command::VoiceSearch, "{layer:?}");
+    }
+    assert!(on.check().is_ok());
+    // A hold someone gave another command stays theirs.
+    let mut own = Layout::default();
+    own.set(
+        Layer::Menus,
+        Control::PlayPause,
+        Gesture::Hold,
+        Some(Command::Shuffle),
+    );
+    let own = own.with_voice_search(true);
+    assert_eq!(hold(&own, Layer::Menus), Command::Shuffle);
+    // The dark with locked buttons stays locked: Play/Pause does nothing in a pocket there.
+    let locked = Layout::from_settings(NowPlayingWheel::Volume, ScreenOffButtons::Locked)
+        .with_voice_search(true);
+    assert_eq!(hold(&locked, Layer::ScreenOff), Command::Nothing);
+    assert_eq!(hold(&locked, Layer::Menus), Command::VoiceSearch);
+    // A press does nothing for it: the router starts and ends it on a hold.
+    assert!(Command::VoiceSearch.actions(1).is_empty());
+    assert!(Command::VoiceSearch.is_hold_only() && !Command::Shuffle.is_hold_only());
+}

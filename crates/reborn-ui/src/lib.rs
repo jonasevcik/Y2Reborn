@@ -841,7 +841,10 @@ fn confirm_action(name: &str) -> Option<ConfirmAction> {
 pub(crate) fn confirm_is_danger(action: ConfirmAction) -> bool {
     !matches!(action, ConfirmAction::Platform(task)
         if !matches!(task, PlatformTask::InternalStorageSetup | PlatformTask::SdRepair))
-        && action != ConfirmAction::KeepButtons
+        && !matches!(
+            action,
+            ConfirmAction::KeepButtons | ConfirmAction::VoiceModel
+        )
 }
 
 fn confirm_label(action: ConfirmAction) -> &'static str {
@@ -866,6 +869,7 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::ReportsQuestion => "Send Reports",
         ConfirmAction::LoudVolume => "Raise Volume",
         ConfirmAction::KeepButtons => "Keep",
+        ConfirmAction::VoiceModel => "Download",
         ConfirmAction::Platform(_) => "Run",
     }
 }
@@ -946,6 +950,8 @@ fn confirm_copy(action: ConfirmAction) -> (&'static str, &'static str) {
             "Keep These Buttons?",
             "Choose Keep with the new buttons. Otherwise the old ones come back in 15 seconds.",
         ),
+        // Worded by `voice_download_copy`, which knows what is missing.
+        ConfirmAction::VoiceModel => ("Download Voice Search?", ""),
         ConfirmAction::LoudVolume => (
             "Raise the Volume?",
             "Listening at high volume for a long time can damage your hearing. This is asked again after 20 hours of loud listening.",

@@ -476,6 +476,15 @@ impl Ui {
                 }));
                 rows
             }
+            Some(Modal::VoiceChoices) => m
+                .voice
+                .choices
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    Item::new(&c.title, format!("voice_pick:{i}")).with_secondary(&c.detail)
+                })
+                .collect(),
             Some(Modal::CodecPicker) => self
                 .bluetooth
                 .codec_choices
@@ -584,6 +593,10 @@ impl Ui {
     pub(crate) fn modal_copy(&self, m: &AppModel) -> (String, String) {
         let (title, body) = match m.navigation.modal {
             Some(Modal::OutputPicker) => ("Output", "Choose where music plays."),
+            Some(Modal::VoiceChoices) => (
+                "Which One?",
+                "Select plays it. Back goes back to the music.",
+            ),
             Some(Modal::CodecPicker) => (
                 "Bluetooth Codec",
                 "Your headphones use the closest codec they support.",
@@ -614,6 +627,7 @@ impl Ui {
                 "Playback Speed",
                 "Turn the wheel, then Select · Back cancels.",
             ),
+            Some(Modal::Confirm(ConfirmAction::VoiceModel)) => return voice_download_copy(m),
             Some(Modal::Confirm(action)) => confirm_copy(action),
             Some(Modal::PlaylistPicker) => ("Add to Playlist", "Songs are added at the end."),
             Some(Modal::ContextMenu) => {
@@ -646,6 +660,38 @@ impl Ui {
             None => ("", ""),
         };
         (title.into(), body.into())
+    }
+}
+
+/// The question before Voice Search's files are downloaded: what is missing decides the words.
+fn voice_download_copy(m: &AppModel) -> (String, String) {
+    use reborn_core::voice::{MODEL_DISK_MB, MODEL_DOWNLOAD_MB, PROGRAM_MB};
+    let (program, model) = (m.voice.program_missing, !m.voice.model_present);
+    match (program, model) {
+        (true, true) => (
+            "Download Voice Search?".into(),
+            format!(
+                "{} {} MB over Wi-Fi, {} MB on the player. {}",
+                "It needs a recognizer and a speech model:",
+                PROGRAM_MB + MODEL_DOWNLOAD_MB,
+                PROGRAM_MB + MODEL_DISK_MB,
+                "It does not work without them."
+            ),
+        ),
+        (true, false) => (
+            "Download Recognizer?".into(),
+            format!(
+                "{} {PROGRAM_MB} MB over Wi-Fi and on the player. {}",
+                "Voice Search needs its recognizer:", "It does not work without it."
+            ),
+        ),
+        _ => (
+            "Download Speech Model?".into(),
+            format!(
+                "{} {MODEL_DOWNLOAD_MB} MB over Wi-Fi, {MODEL_DISK_MB} MB on the player. {}",
+                "Voice Search needs a speech model:", "It does not work without it."
+            ),
+        ),
     }
 }
 
