@@ -666,6 +666,8 @@ pub enum Action {
     PowerHoldCancel,
     /// A button layout's command that has no action of its own (Customize > Buttons).
     Command(buttons::Command),
+    /// The button held for Voice Search came up (or the press was cancelled).
+    VoiceSearchEnd,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -737,6 +739,8 @@ pub enum Modal {
     PlaylistPicker,
     /// Held Power: brightness, the radios, the sleep timer, Restart and Power Off (Y2Linux #85).
     QuickMenu,
+    /// Voice Search was not sure: a few songs or artists to pick from (`VoiceState::choices`).
+    VoiceChoices,
 }
 
 /// The fields of the date and time set by hand, in the order shown.
@@ -771,6 +775,8 @@ pub enum ConfirmAction {
     LoudVolume,
     /// A new button layout: kept only when chosen with its own buttons.
     KeepButtons,
+    /// Voice Search needs its recognizer and speech model downloaded first.
+    VoiceModel,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1026,7 +1032,7 @@ pub struct Settings {
     #[serde(default = "default_true")]
     pub fm_radio: bool,
     /// Voice Search is on (Settings, Customize, Buttons): holding Play/Pause listens for a song or an
-    /// artist. Off by default; turning it on asks to download the speech model.
+    /// artist. Off by default; turning it on asks to download the recognizer and the speech model.
     #[serde(default)]
     pub voice_search: bool,
     /// The version the last such notice named: each version is announced once, not after every
@@ -1597,6 +1603,9 @@ pub struct AppModel {
     /// The running sleep timer (a restart ends it).
     #[serde(skip)]
     pub sleep_timer: Option<SleepTimer>,
+    /// What Voice Search shows: its model, the download, the list of unsure answers.
+    #[serde(skip)]
+    pub voice: voice::VoiceState,
 }
 
 /// How an audiobook starts.
@@ -1630,6 +1639,17 @@ pub enum Effect {
     SetWhatsNewAfterUpdate(bool),
     SetLastFmScrobble(bool),
     SetLastFmNowPlaying(bool),
+    /// Customize > Buttons > Voice Search on or off (the recognizer and the speech model are there already).
+    SetVoiceSearch(bool),
+    /// Download what Voice Search needs and the player lacks: the recognizer, the speech model.
+    VoiceModelDownload,
+    VoiceModelCancel,
+    /// The Voice Search button went down: listen.
+    VoiceStart,
+    /// It came up: look for what was said.
+    VoiceEnd,
+    /// A row of the list of unsure answers (its index).
+    VoicePick(usize),
     SetCodecPreference(CodecPreference),
     Play(usize),
     PlayShuffled(usize),

@@ -1,0 +1,455 @@
+//! The downloads of Voice Search. The image carries neither the speech model (44 MB) nor the
+//! recognizer program (26 MB): when Voice Search is turned on for the first time the player
+//! fetches what is missing over HTTPS with `curl`, program first. Everything is checked against the
+//! sha256 pinned here before it is put in place. The model is an archive: unpacked, every file
+//! checked again, and only then its folder is put in place. A download that is canceled, fails or
+//! does not match leaves what was there before untouched.
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// The sherpa-onnx release that holds the model (Apache-2.0 project, MIT model).
+const URL: &str = concat!(
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/",
+    "sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27.tar.bz2"
+);
+const ARCHIVE_SIZE: u64 = 29_858_559;
+const ARCHIVE_SHA256: &str = "9ec31b342d8fa3240c3b81b8f82e1cf7e3ac467c93ca5a999b741d5887164f8d";
+/// The folder in the archive.
+const INSIDE: &str = "sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27";
+/// What is kept of the archive, with the sha256 of each file. The licence travels with the model.
+const FILES: [(&str, &str); 4] = [
+    (
+        "encoder_model.ort",
+        "94e90a4654fc45cdfedb77c4c08e1739f48862998e58fada384b25118134f221",
+    ),
+    (
+        "decoder_model_merged.ort",
+        "cf524c4862d36e9e5ab032eddc73637efd822d70e868ac575cf1a46e1e4708a0",
+    ),
+    (
+        "tokens.txt",
+        "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049",
+    ),
+    (
+        "LICENSE",
+        "6148d7574a6554b7379b633cfd4c4fe5840c3f548d13bc83e00b52dc6fa00abd",
+    ),
+];
+/// The recognizer program: one file, built from Y2Linux `tools/asr` (sherpa-onnx with ONNX Runtime,
+/// static). The build is not reproducible: the hash names the build that was tested on a player.
+const PROGRAM_URL: &str = "https://github.com/jonasevcik/Y2Linux/releases/download/y2-asr-1/y2-asr";
+const PROGRAM_SIZE: u64 = 26_226_244;
+const PROGRAM_SHA256: &str = "2a602531761b26417c9fb64266fe8724a1981b1f5d4f09f35decbdab47116678";
+/// Its name in the voice folder.
+const PROGRAM_FILE: &str = "y2-asr";
+const CURL: &str = "/usr/bin/curl";
+/// Each download, and the unpacking, is stopped after this.
+const DOWNLOAD_LIMIT: Duration = Duration::from_secs(30 * 60);
+const UNPACK_LIMIT: Duration = Duration::from_secs(5 * 60);
+/// The download is this much of the progress; checking and unpacking take the rest.
+const DOWNLOAD_PERCENT: u64 = 90;
+/// With both to fetch, the program (26 of the 56 MB) is this much of the progress.
+const PROGRAM_SHARE: u64 = 45;
+
+/// The recognizer program to fetch.
+#[derive(Clone)]
+pub struct Program {
+    pub url: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+/// What a download needs; `Settings::real` is the real thing on the player, tests use their own.
+#[derive(Clone)]
+pub struct Settings {
+    /// Where the program and `model/` go, and the scratch folder beside them.
+    pub folder: PathBuf,
+    pub curl: String,
+    /// The recognizer program, when it is missing: fetched first.
+    pub program: Option<Program>,
+    /// The model, when it is missing.
+    pub model: bool,
+    pub url: String,
+    pub archive_size: u64,
+    pub archive_sha256: String,
+    pub inside: String,
+    pub files: Vec<(String, String)>,
+}
+
+impl Settings {
+    /// What is wanted of the real downloads: the program and/or the model.
+    pub fn real(program: bool, model: bool) -> Self {
+        Settings {
+            folder: PathBuf::from(super::FOLDER),
+            curl: CURL.into(),
+            program: program.then(|| Program {
+                url: PROGRAM_URL.into(),
+                size: PROGRAM_SIZE,
+                sha256: PROGRAM_SHA256.into(),
+            }),
+            model,
+            url: URL.into(),
+            archive_size: ARCHIVE_SIZE,
+            archive_sha256: ARCHIVE_SHA256.into(),
+            inside: INSIDE.into(),
+            files: FILES
+                .iter()
+                .map(|&(n, h)| (n.to_owned(), h.to_owned()))
+                .collect(),
+        }
+    }
+}
+
+/// A download in the background.
+pub struct Download {
+    percent: Arc<AtomicU8>,
+    cancel: Arc<AtomicBool>,
+    done: Receiver<Result<(), String>>,
+}
+
+impl Download {
+    pub fn start(settings: Settings) -> io::Result<Download> {
+        let percent = Arc::new(AtomicU8::new(0));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, done) = channel();
+        let job = Job {
+            settings,
+            percent: Arc::clone(&percent),
+            cancel: Arc::clone(&cancel),
+        };
+        thread::Builder::new()
+            .name("voice-download".into())
+            .spawn(move || {
+                let result = job.run();
+                job.clean();
+                let _ = tx.send(result);
+            })?;
+        Ok(Download {
+            percent,
+            cancel,
+            done,
+        })
+    }
+
+    pub fn percent(&self) -> u8 {
+        self.percent.load(Ordering::Relaxed)
+    }
+
+    /// The end of the download, once: it is in place, or why not.
+    pub fn finished(&self) -> Option<Result<(), String>> {
+        match self.done.try_recv() {
+            Ok(result) => Some(result),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Some(Err("the download stopped".into()))
+            }
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Download {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
+/// What a download left in `folder` when the app stopped in the middle of it. Nothing is running
+/// then: call it before the first download.
+pub fn tidy(settings: &Settings) {
+    let (model, old) = (
+        settings.folder.join("model"),
+        settings.folder.join("model.old"),
+    );
+    // Stopped between the two renames of an install: the model before comes back.
+    if !model.exists() && old.exists() {
+        let _ = fs::rename(&old, &model);
+    }
+    for name in ["download", "model.new", "model.old"] {
+        let _ = fs::remove_dir_all(settings.folder.join(name));
+    }
+}
+
+struct Job {
+    settings: Settings,
+    percent: Arc<AtomicU8>,
+    cancel: Arc<AtomicBool>,
+}
+
+const CANCELED: &str = "canceled";
+
+impl Job {
+    fn scratch(&self) -> PathBuf {
+        self.settings.folder.join("download")
+    }
+
+    fn clean(&self) {
+        let _ = fs::remove_dir_all(self.scratch());
+        let _ = fs::remove_dir_all(self.settings.folder.join("model.new"));
+    }
+
+    /// `part` percent of the way through the stretch `window` of the whole progress.
+    fn set(&self, window: (u64, u64), part: u64) {
+        let (from, to) = window;
+        let percent = from + to.saturating_sub(from) * part.min(100) / 100;
+        self.percent
+            .store(percent.min(100) as u8, Ordering::Relaxed);
+    }
+
+    fn canceled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    fn run(&self) -> Result<(), String> {
+        let s = &self.settings;
+        let scratch = self.scratch();
+        let _ = fs::remove_dir_all(&scratch);
+        fs::create_dir_all(&scratch).map_err(|e| format!("no room for the download: {e}"))?;
+        // Progress is shared by size: the program is a third of the two.
+        let (program_end, model_start) = match (&s.program, s.model) {
+            (Some(_), true) => (PROGRAM_SHARE, PROGRAM_SHARE),
+            _ => (100, 0),
+        };
+        if let Some(program) = &s.program {
+            self.install_program(program, &scratch, program_end)?;
+        }
+        if s.model {
+            self.install_model(&scratch, model_start)?;
+        }
+        Ok(())
+    }
+
+    /// The program: fetched, checked, made executable and moved into the voice folder in one rename,
+    /// so a program that is there is a whole one.
+    fn install_program(&self, program: &Program, scratch: &Path, end: u64) -> Result<(), String> {
+        use std::os::unix::fs::PermissionsExt;
+        let s = &self.settings;
+        let file = scratch.join(PROGRAM_FILE);
+        self.fetch(&program.url, program.size, &file, (0, end))?;
+        self.set((0, end), DOWNLOAD_PERCENT);
+        if sha256(&file)? != program.sha256 {
+            return Err("the download is not the recognizer that was expected".into());
+        }
+        if self.canceled() {
+            return Err(CANCELED.into());
+        }
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("{PROGRAM_FILE}: {e}"))?;
+        fs::File::open(&file)
+            .and_then(|f| f.sync_all())
+            .map_err(|e| format!("{PROGRAM_FILE}: {e}"))?;
+        fs::rename(&file, s.folder.join(PROGRAM_FILE))
+            .map_err(|e| format!("{PROGRAM_FILE}: {e}"))?;
+        if let Ok(dir) = fs::File::open(&s.folder) {
+            let _ = dir.sync_all();
+        }
+        self.set((0, end), 100);
+        Ok(())
+    }
+
+    fn install_model(&self, scratch: &Path, start: u64) -> Result<(), String> {
+        let s = &self.settings;
+        let window = (start, 100);
+        let archive = scratch.join("model.tar.bz2");
+        self.fetch(&s.url, s.archive_size, &archive, window)?;
+        self.set(window, DOWNLOAD_PERCENT);
+        if sha256(&archive)? != s.archive_sha256 {
+            return Err("the download is not the model that was expected".into());
+        }
+        self.set(window, DOWNLOAD_PERCENT + 3);
+        let unpacked = scratch.join("unpacked");
+        fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;
+        self.unpack(&archive, &unpacked)?;
+        self.set(window, DOWNLOAD_PERCENT + 7);
+        // The archive is not needed any more: room for the files.
+        let _ = fs::remove_file(&archive);
+        let staged = s.folder.join("model.new");
+        let _ = fs::remove_dir_all(&staged);
+        fs::create_dir_all(&staged).map_err(|e| e.to_string())?;
+        for (name, hash) in &s.files {
+            let from = unpacked.join(&s.inside).join(name);
+            if sha256(&from)? != *hash {
+                return Err(format!("{name} is not the file that was expected"));
+            }
+            fs::rename(&from, staged.join(name)).map_err(|e| format!("{name}: {e}"))?;
+        }
+        if self.canceled() {
+            return Err(CANCELED.into());
+        }
+        // The files are on disk before they replace the model: a power cut cannot leave names
+        // with no content.
+        for (name, _) in &s.files {
+            fs::File::open(staged.join(name))
+                .and_then(|f| f.sync_all())
+                .map_err(|e| format!("{name}: {e}"))?;
+        }
+        if let Ok(dir) = fs::File::open(&staged) {
+            let _ = dir.sync_all();
+        }
+        let model = s.folder.join("model");
+        let old = s.folder.join("model.old");
+        let _ = fs::remove_dir_all(&old);
+        let had = fs::rename(&model, &old).is_ok();
+        if let Err(e) = fs::rename(&staged, &model) {
+            // The model there before comes back.
+            if had {
+                let _ = fs::rename(&old, &model);
+            }
+            return Err(e.to_string());
+        }
+        let _ = fs::remove_dir_all(&old);
+        self.set(window, 100);
+        Ok(())
+    }
+
+    /// curl writes the file; its size drives the progress.
+    fn fetch(
+        &self,
+        url: &str,
+        size: u64,
+        archive: &Path,
+        window: (u64, u64),
+    ) -> Result<(), String> {
+        let s = &self.settings;
+        let mut child = Command::new(&s.curl)
+            .args(["--fail", "--location", "--silent", "--show-error"])
+            .args(["--proto", "=https", "--proto-redir", "=https", "--tlsv1.2"])
+            .args(["--connect-timeout", "20", "--retry", "2"])
+            // Never more than the file was pinned at (and a little room).
+            .arg("--max-filesize")
+            .arg((size + (1 << 20)).to_string())
+            .arg("--output")
+            .arg(archive)
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("curl: {e}"))?;
+        let started = Instant::now();
+        loop {
+            if self.canceled() {
+                stop(&mut child);
+                return Err(CANCELED.into());
+            }
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(status)) => {
+                    let mut text = String::new();
+                    if let Some(mut err) = child.stderr.take() {
+                        let _ = io::Read::read_to_string(&mut err, &mut text);
+                    }
+                    let why = text.lines().last().unwrap_or("").trim();
+                    return Err(format!("download failed ({status}): {why}"));
+                }
+                Ok(None) => {}
+                Err(e) => return Err(e.to_string()),
+            }
+            if started.elapsed() > DOWNLOAD_LIMIT {
+                stop(&mut child);
+                return Err("the download took too long".into());
+            }
+            let got = fs::metadata(archive).map_or(0, |m| m.len());
+            self.set(window, got.saturating_mul(DOWNLOAD_PERCENT) / size.max(1));
+            thread::sleep(Duration::from_millis(200));
+        }
+    }
+
+    /// `bzcat | tar -x`: the player's BusyBox tar cannot read bzip2 itself.
+    fn unpack(&self, archive: &Path, into: &Path) -> Result<(), String> {
+        let mut cat = Command::new("bzcat")
+            .arg(archive)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("bzcat: {e}"))?;
+        let feed = cat
+            .stdout
+            .take()
+            .map(Stdio::from)
+            .unwrap_or_else(Stdio::null);
+        let mut tar = match Command::new("tar")
+            .args(["-xf", "-", "-C"])
+            .arg(into)
+            .stdin(feed)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(tar) => tar,
+            Err(e) => {
+                stop(&mut cat);
+                return Err(format!("tar: {e}"));
+            }
+        };
+        let started = Instant::now();
+        loop {
+            if self.canceled() {
+                stop(&mut tar);
+                stop(&mut cat);
+                return Err(CANCELED.into());
+            }
+            match tar.try_wait() {
+                Ok(Some(status)) => {
+                    // Whole data is vouched for by the archive hash checked before and the hash of
+                    // every file after; bzcat may get a broken pipe once tar has what it needs.
+                    stop(&mut cat);
+                    return if status.success() {
+                        Ok(())
+                    } else {
+                        Err(format!("the archive did not unpack ({status})"))
+                    };
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    stop(&mut cat);
+                    return Err(e.to_string());
+                }
+            }
+            if started.elapsed() > UNPACK_LIMIT {
+                stop(&mut tar);
+                stop(&mut cat);
+                return Err("unpacking took too long".into());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+fn stop(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The sha256 of a file, as `sha256sum` prints it.
+fn sha256(path: &Path) -> Result<String, String> {
+    let out = Command::new("sha256sum")
+        .arg(path)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| format!("sha256sum: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("{} cannot be read", path.display()));
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .next()
+        .map(str::to_owned)
+        .ok_or_else(|| "sha256sum gave no answer".to_owned())
+}
+
+#[cfg(test)]
+#[path = "download_tests.rs"]
+mod tests;

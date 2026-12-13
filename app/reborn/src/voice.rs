@@ -8,18 +8,22 @@
 //! (`reborn_core::voice`). A sure hit plays; an unsure one is a short list; nothing resumes the
 //! music.
 //!
-//! The speech model is not part of the image. It is downloaded once when Voice Search is turned on,
-//! and the recognizer is loaded only while the setting is on.
+//! Neither the speech model nor the recognizer program is part of the image. What is missing is
+//! downloaded once when Voice Search is turned on, and the recognizer is loaded only while the
+//! setting is on.
 use crate::*;
-use reborn_core::voice::{Index, Outcome, Pick, Song};
+use reborn_core::voice::{Choice, Index, Outcome, Pick, Song};
 use reborn_core::voice_audio;
 use reborn_platform::voice::{
-    self as platform, Config, Engine, MicError, Recorder, Reply, ANSWER_TIMEOUT, READY_TIMEOUT,
+    self as platform, Config, Download, DownloadSettings, Engine, MicError, Recorder, Reply,
+    ANSWER_TIMEOUT, READY_TIMEOUT,
 };
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver};
 
 /// Loading the model at the start would slow the boot: not before this.
+/// An engine that stayed up this long before it died was not failing at once.
+const STABLE: Duration = Duration::from_secs(600);
 const START_DELAY: Duration = Duration::from_secs(20);
 /// Threads of the recognizer: measured on the player, 4 recognize a phrase in about 1.2 s.
 const THREADS: u32 = 4;
@@ -59,6 +63,8 @@ pub(crate) struct Controller {
     created: Instant,
     engine: Option<Engine>,
     ready: bool,
+    /// When the recognizer last reported ready: an engine that stayed up a while was not failing.
+    ready_at: Option<Instant>,
     /// The recognizer failed this many times in a row.
     failures: u32,
     retry_at: Option<Instant>,
@@ -73,6 +79,14 @@ pub(crate) struct Controller {
     pub(crate) choices: Vec<Pick>,
     /// Music paused for the list: Back resumes it.
     pub(crate) resume_after_choice: bool,
+    /// The speech model is being downloaded.
+    download: Option<Download>,
+    /// The download was canceled and is still stopping.
+    canceling: bool,
+    /// The model on the player was looked for.
+    model_checked: bool,
+    /// When the recognizer was asked, and how long the clip was (ms): for the log.
+    asked_at: Option<(Instant, u64)>,
 }
 
 impl Default for Controller {
@@ -81,6 +95,7 @@ impl Default for Controller {
             created: Instant::now(),
             engine: None,
             ready: false,
+            ready_at: None,
             failures: 0,
             retry_at: None,
             index: None,
@@ -91,6 +106,10 @@ impl Default for Controller {
             serial: 0,
             choices: Vec::new(),
             resume_after_choice: false,
+            download: None,
+            canceling: false,
+            model_checked: false,
+            asked_at: None,
         }
     }
 }
@@ -153,9 +172,17 @@ impl Runtime {
     /// Once per pass of the main loop: loads or unloads the recognizer, keeps the index, collects
     /// answers.
     pub(crate) fn voice_tick(&mut self) {
+        self.voice_model_tick();
+        self.voice_choices_tick();
         let want = self.model.settings.voice_search;
         if !want {
-            if self.voice.engine.is_some() || self.voice.index.is_some() {
+            let v = &self.voice;
+            if v.engine.is_some()
+                || v.index.is_some()
+                || v.building.is_some()
+                || v.failures > 0
+                || v.retry_at.is_some()
+            {
                 self.voice_unload();
             }
             return;
@@ -171,6 +198,162 @@ impl Runtime {
         }
     }
 
+    /// Voice Search on or off (Customize, Buttons). Off unloads the recognizer; the model stays.
+    pub(crate) fn voice_set(&mut self, on: bool) {
+        self.model.settings.voice_search = on;
+        self.checkpoint();
+        self.dirty.mark_render();
+        if on && platform::program().is_none() {
+            self.ui
+                .flash("Voice Search is on, but its program is missing.");
+        }
+    }
+
+    /// The model is looked for once; a download's progress and end are collected.
+    fn voice_model_tick(&mut self) {
+        if !self.voice.model_checked {
+            self.voice.model_checked = true;
+            self.voice_look_for_files();
+            // What a download left when the app stopped in the middle of it.
+            platform::tidy_download(&DownloadSettings::real(false, false));
+        }
+        let Some(download) = &self.voice.download else {
+            return;
+        };
+        match download.finished() {
+            None if self.voice.canceling => {}
+            None => {
+                let percent = download.percent();
+                if self.model.voice.downloading != Some(percent) {
+                    self.model.voice.downloading = Some(percent);
+                    self.dirty.mark_render();
+                }
+            }
+            Some(result) => {
+                self.voice.download = None;
+                self.model.voice.downloading = None;
+                self.dirty.mark_render();
+                if std::mem::take(&mut self.voice.canceling) {
+                    // Canceled: what was finished meanwhile is there, but not switched on.
+                    self.voice_look_for_files();
+                    return;
+                }
+                match result {
+                    Ok(()) => {
+                        self.log_voice("model_downloaded", json!({}));
+                        self.voice_look_for_files();
+                        self.model.voice.failed = false;
+                        // It was asked for to use it: the switch goes on.
+                        self.ui.flash("Voice Search is on");
+                        self.voice_set(true);
+                    }
+                    Err(reason) => {
+                        let network =
+                            reason.starts_with("download failed") || reason.starts_with("curl");
+                        self.log_voice("model_download_failed", json!({"reason": reason}));
+                        // The program may have come before the model failed.
+                        self.voice_look_for_files();
+                        self.model.voice.failed = true;
+                        self.ui.flash(if network {
+                            "Download failed. Is Wi-Fi on?"
+                        } else {
+                            "Download failed."
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    /// What is on the player: the speech model and the recognizer program.
+    fn voice_look_for_files(&mut self) {
+        self.model.voice.model_present = platform::model_folder().is_some();
+        self.model.voice.program_missing = platform::program().is_none();
+    }
+
+    /// The download starts: the switch stays off until the program and the model are on the player.
+    pub(crate) fn voice_model_download(&mut self) {
+        if self.voice.download.is_some() {
+            self.ui.flash("The last download is still stopping.");
+            return;
+        }
+        // Only what is missing: the program, the model, or both.
+        let (program, model) = (
+            platform::program().is_none(),
+            platform::model_folder().is_none(),
+        );
+        if !program && !model {
+            // Both came by hand since the question was asked.
+            self.voice_look_for_files();
+            self.voice_set(true);
+            return;
+        }
+        match Download::start(DownloadSettings::real(program, model)) {
+            Ok(download) => {
+                self.voice.download = Some(download);
+                self.model.voice.downloading = Some(0);
+                self.model.voice.failed = false;
+                self.ui.flash("Downloading Voice Search...");
+            }
+            Err(e) => {
+                self.log_voice("model_download_failed", json!({"reason": e.to_string()}));
+                self.model.voice.failed = true;
+                self.ui.flash("Download failed.");
+            }
+        }
+        self.dirty.mark_render();
+    }
+
+    pub(crate) fn voice_model_cancel(&mut self) {
+        // It stops within moments; its end is collected by `voice_model_tick`.
+        if let Some(download) = &self.voice.download {
+            download.cancel();
+            self.voice.canceling = true;
+        }
+        self.model.voice.downloading = None;
+        self.dirty.mark_render();
+    }
+
+    /// The list closed without a pick (Back): the music that was paused comes back.
+    fn voice_choices_tick(&mut self) {
+        if self.voice.choices.is_empty() {
+            return;
+        }
+        if self.model.navigation.modal == Some(reborn_core::Modal::VoiceChoices) {
+            // Nobody can read it in a pocket: it closes as Back does, and the music comes back.
+            if self.model.screen_off {
+                let _ = self
+                    .ui
+                    .model_action(&mut self.model, reborn_core::Action::Back);
+            }
+            return;
+        }
+        self.voice.choices.clear();
+        self.model.voice.choices.clear();
+        let resume = std::mem::take(&mut self.voice.resume_after_choice);
+        self.voice_resume(resume);
+    }
+
+    /// A row of the list: its song, or its artist's songs from the first.
+    pub(crate) fn voice_pick(&mut self, at: usize) {
+        let Some(pick) = self.voice.choices.get(at).cloned() else {
+            return;
+        };
+        self.voice.choices.clear();
+        self.model.voice.choices.clear();
+        // Music paused for the list comes back if the pick cannot play.
+        let resume = std::mem::take(&mut self.voice.resume_after_choice);
+        let queue = self
+            .voice
+            .index
+            .as_ref()
+            .and_then(|index| index.queue(&pick));
+        match queue {
+            Some(queue) => self.voice_play(queue, resume),
+            None => self.voice_done_resuming("No match.", resume),
+        }
+    }
+
     fn voice_unload(&mut self) {
         // The listening or searching in progress ends with the engine.
         if self.voice.busy() {
@@ -178,6 +361,7 @@ impl Runtime {
         }
         self.voice.engine = None;
         self.voice.ready = false;
+        self.voice.ready_at = None;
         self.voice.index = None;
         self.voice.building = None;
         self.voice.stale = true;
@@ -254,9 +438,12 @@ impl Runtime {
         match reply {
             Reply::Ready => {
                 self.voice.ready = true;
-                self.voice.failures = 0;
+                self.voice.ready_at = Some(Instant::now());
             }
-            Reply::Heard { serial, text } => self.voice_heard(serial, &text),
+            Reply::Heard { serial, text } => {
+                self.voice.failures = 0;
+                self.voice_heard(serial, &text);
+            }
             Reply::Failed { serial, reason } => {
                 self.log_voice("recognize_failed", json!({"reason": reason}));
                 if matches!(self.voice.phase, Phase::Searching { serial: s, .. } if s == serial) {
@@ -271,6 +458,15 @@ impl Runtime {
         self.log_voice("engine_gone", json!({"reason": reason}));
         self.voice.engine = None;
         self.voice.ready = false;
+        // One that ran for a while and then died (not one that dies as soon as it is up) starts over.
+        if self
+            .voice
+            .ready_at
+            .take()
+            .is_some_and(|at| at.elapsed() >= STABLE)
+        {
+            self.voice.failures = 0;
+        }
         self.voice.failures += 1;
         // Again after a pause that grows: 30 s, 60 s, then never until it is turned off and on.
         let wait = Duration::from_secs(30 * u64::from(self.voice.failures));
@@ -282,7 +478,12 @@ impl Runtime {
 
     /// The button went down: listen.
     pub(crate) fn voice_start(&mut self) {
-        if !self.model.settings.voice_search || self.voice.busy() {
+        if self.voice.busy() {
+            return;
+        }
+        if !self.model.settings.voice_search {
+            self.ui
+                .flash("Voice Search is off. Turn it on in Customize, Buttons.");
             return;
         }
         if platform::model_folder().is_none() || platform::program().is_none() {
@@ -326,6 +527,10 @@ impl Runtime {
 
     /// The button came up: search for what was said.
     pub(crate) fn voice_end(&mut self) {
+        // A search that is already running (the 12 s cap, or a second hold) is not the button's to end.
+        if !matches!(self.voice.phase, Phase::Listening { .. }) {
+            return;
+        }
         let Phase::Listening {
             recorder,
             resume,
@@ -454,6 +659,8 @@ impl Runtime {
         }
         self.voice.serial += 1;
         let serial = self.voice.serial;
+        let clip_ms = clip.len() as u64 * 1000 / u64::from(voice_audio::SAMPLE_RATE);
+        self.voice.asked_at = Some((Instant::now(), clip_ms));
         match &self.voice.engine {
             Some(engine) => engine.recognize(serial, path),
             None => {
@@ -484,12 +691,27 @@ impl Runtime {
         }
         let _ = std::fs::remove_file(recording_path());
         self.voice.phase = Phase::Idle;
-        self.log_voice("heard", json!({"chars": text.chars().count()}));
+        let (asked, clip_ms) = self.voice.asked_at.take().unwrap_or((Instant::now(), 0));
+        let recognize_ms = asked.elapsed().as_millis() as u64;
         let Some(index) = &self.voice.index else {
+            self.log_voice("heard", json!({"chars": text.chars().count()}));
             self.voice_done_resuming("Voice Search is getting ready...", resume);
             return;
         };
-        match verdict(index, text, blind) {
+        let matching = Instant::now();
+        let verdict = verdict(index, text, blind);
+        let kind = match &verdict {
+            Verdict::Play(_) => "play",
+            Verdict::Choose(_) => "choose",
+            Verdict::Notice(_) => "none",
+        };
+        self.log_voice(
+            "heard",
+            json!({"chars": text.chars().count(), "clip_ms": clip_ms,
+                "recognize_ms": recognize_ms,
+                "match_ms": matching.elapsed().as_millis() as u64, "result": kind}),
+        );
+        match verdict {
             Verdict::Play(queue) => self.voice_play(queue, resume),
             Verdict::Choose(picks) => self.voice_choose(picks, resume),
             Verdict::Notice(notice) => self.voice_done_resuming(&notice, resume),
@@ -532,13 +754,49 @@ impl Runtime {
 
     /// An unsure answer: a short list of what it may have been.
     fn voice_choose(&mut self, picks: Vec<Pick>, resume: bool) {
+        let tracks = &self.model.library.tracks;
+        let rows: Vec<Choice> = picks.iter().map(|p| choice_of(tracks, p)).collect();
+        self.voice.phase = Phase::Idle;
+        let _ = std::fs::remove_file(recording_path());
         self.voice.choices = picks;
         self.voice.resume_after_choice = resume;
-        // The list itself is the Voice Search screen (the button's release opens it).
-        self.ui.flash("Which one?");
-        self.dirty.mark_render();
+        self.model.voice.choices = rows;
+        if !self.ui.show_voice_choices(&mut self.model) {
+            // Something else is on screen now: no list over it.
+            self.voice.choices.clear();
+            self.model.voice.choices.clear();
+            self.voice.resume_after_choice = false;
+            self.ui.flash("Not sure what you said.");
+            self.voice_resume(resume);
+        }
+        self.dirty.mark_both();
     }
+}
 
+/// How the list shows a pick: a song by its title and artist, an artist by its name.
+pub(crate) fn choice_of(tracks: &[Track], pick: &Pick) -> Choice {
+    match pick {
+        Pick::Song(id) => {
+            let track = tracks.iter().find(|t| t.id == *id);
+            Choice {
+                title: track.map_or_else(String::new, |t| t.title.clone()),
+                detail: track.map_or_else(String::new, |t| {
+                    if t.artist.is_empty() {
+                        t.album_artist.clone()
+                    } else {
+                        t.artist.clone()
+                    }
+                }),
+            }
+        }
+        Pick::Artist(name) => Choice {
+            title: name.clone(),
+            detail: "All songs".into(),
+        },
+    }
+}
+
+impl Runtime {
     /// Ends a search with a notice; the music that was playing continues.
     fn voice_done_resuming(&mut self, notice: &str, resume: bool) {
         self.voice.phase = Phase::Idle;
