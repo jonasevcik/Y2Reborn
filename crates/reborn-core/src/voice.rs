@@ -32,7 +32,21 @@ const WORDS: usize = MAX_QUERY / 64;
 /// "feat." parts cut, digits spelled the way they are spoken ("505" is "five o five"), "and" is
 /// "&", "mister" is "mr". The same function reads the library and the recognizer's answer.
 pub fn normalize(text: &str) -> String {
-    let text = drop_digit_separators(&drop_brackets(text));
+    let plain = spell(text, true);
+    // A title that is all brackets ("[Intro]") is what it is called.
+    if plain.is_empty() {
+        spell(text, false)
+    } else {
+        plain
+    }
+}
+
+fn spell(text: &str, without_brackets: bool) -> String {
+    let text = if without_brackets {
+        drop_digit_separators(&drop_brackets(text))
+    } else {
+        drop_digit_separators(text)
+    };
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     for c in text.chars().flat_map(char::to_lowercase) {
@@ -309,6 +323,35 @@ pub enum Outcome {
     Choose(Vec<Pick>),
     /// Nothing in the library sounds like it.
     NoMatch,
+}
+
+/// One row of the list Voice Search offers when it is not sure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// The song's title, or the artist's name.
+    pub title: String,
+    /// "Artist" for a song, "All songs" for an artist.
+    pub detail: String,
+}
+
+/// What the downloads weigh, in whole MB, for the question before they start (the exact sizes are
+/// pinned in the platform crate): the recognizer program, and the speech model's archive and files.
+pub const PROGRAM_MB: u32 = 26;
+pub const MODEL_DOWNLOAD_MB: u32 = 30;
+pub const MODEL_DISK_MB: u32 = 44;
+
+/// What Voice Search shows of itself, kept by the app, drawn by the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VoiceState {
+    /// The speech model is on the player.
+    pub model_present: bool,
+    /// The recognizer program is not on the player: a model would be of no use.
+    pub program_missing: bool,
+    /// Percent of the model downloaded, while it downloads.
+    pub downloading: Option<u8>,
+    /// The last download did not finish.
+    pub failed: bool,
+    pub choices: Vec<Choice>,
 }
 
 /// What the matcher needs of a library song: a copy cheap enough to hand to a worker thread.

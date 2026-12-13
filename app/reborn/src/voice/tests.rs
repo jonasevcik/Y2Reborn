@@ -64,3 +64,30 @@ fn a_fresh_controller_is_idle_and_not_ready() {
     let c = Controller::default();
     assert!(!c.ready() && !c.busy());
 }
+
+#[test]
+fn the_list_names_songs_by_title_and_artist_and_artists_by_name() {
+    let track = |id, artist: &str, album_artist: &str, title: &str| Track {
+        id,
+        artist: artist.into(),
+        album_artist: album_artist.into(),
+        title: title.into(),
+        ..Track::default()
+    };
+    let tracks = [
+        track(1, "Beta Wolves", "", "Intro"),
+        track(2, "", "Gamma Ray Gun", "Intro"),
+    ];
+    let choice = |pick| choice_of(&tracks, &pick);
+    assert_eq!(
+        (choice(Pick::Song(1)).title, choice(Pick::Song(1)).detail),
+        ("Intro".to_owned(), "Beta Wolves".to_owned())
+    );
+    // A song without an artist tag is listed under its album artist, as it is matched.
+    assert_eq!(choice(Pick::Song(2)).detail, "Gamma Ray Gun");
+    let artist = choice(Pick::Artist("Alpha Foxes".into()));
+    assert_eq!(
+        (artist.title.as_str(), artist.detail.as_str()),
+        ("Alpha Foxes", "All songs")
+    );
+}

@@ -954,6 +954,8 @@ struct Held {
     long: bool,
     /// Its press command acted when it went down and repeats while held (no hold command).
     at_once: bool,
+    /// Its hold is Voice Search: the release (or cancel) ends it.
+    voice: bool,
 }
 
 /// Back held this long in the first `ESCAPE_WINDOW` after start: Reborn Default.
@@ -1094,12 +1096,18 @@ impl ActionRouter {
                 };
                 let mut held = self.known(button, control, screen_on);
                 held.long = true;
-                self.held.insert(button, held);
                 if held.at_once {
+                    self.held.insert(button, held);
                     return vec![];
                 }
-                self.command(held.layer, held.protected, control, Gesture::Hold)
-                    .actions(1)
+                let command = self.command(held.layer, held.protected, control, Gesture::Hold);
+                // Voice Search listens for as long as the button is down.
+                held.voice = command == Command::VoiceSearch;
+                self.held.insert(button, held);
+                if held.voice {
+                    return vec![Action::Command(Command::VoiceSearch)];
+                }
+                command.actions(1)
             }
             NormalizedInput::Release(button) => {
                 let Some(control) = Control::of_button(button) else {
@@ -1107,6 +1115,9 @@ impl ActionRouter {
                 };
                 let held = self.known(button, control, screen_on);
                 self.held.remove(&button);
+                if held.voice {
+                    return vec![Action::VoiceSearchEnd];
+                }
                 if held.at_once || held.long {
                     return vec![];
                 }
@@ -1114,8 +1125,11 @@ impl ActionRouter {
                     .actions(1)
             }
             NormalizedInput::Cancel(button) => {
-                self.held.remove(&button);
-                vec![]
+                if self.held.remove(&button).is_some_and(|held| held.voice) {
+                    vec![Action::VoiceSearchEnd]
+                } else {
+                    vec![]
+                }
             }
         }
     }
@@ -1132,6 +1146,7 @@ impl ActionRouter {
             since: Instant::now(),
             long: false,
             at_once: hold == Command::Nothing && press.repeats(),
+            voice: false,
         };
         self.held.insert(button, held);
         held
@@ -2818,6 +2833,133 @@ mod tests {
             .route(&button(NormalizedInput::Release(P::VolumeDown)), true)
             .is_empty());
         assert_eq!(tap(&mut router, P::VolumeDown, true), [Action::VolumeDown]);
+    }
+
+    /// A router for a layout with Voice Search on, the way the app builds its context.
+    fn voice_router(protected: bool, keyboard: bool) -> ActionRouter {
+        let mut router = ActionRouter::default();
+        router.set_context(ButtonContext {
+            layout: Layout::default().with_voice_search(true),
+            protected,
+            keyboard,
+            ..ButtonContext::default()
+        });
+        router
+    }
+
+    #[test]
+    fn holding_play_pause_for_voice_search_listens_until_it_is_released() {
+        use PhysicalControl::PlayPause;
+        let mut router = voice_router(false, false);
+        assert!(router
+            .route(&button(NormalizedInput::Press(PlayPause)), true)
+            .is_empty());
+        assert_eq!(
+            router.route(&button(NormalizedInput::LongPress(PlayPause)), true),
+            [Action::Command(Command::VoiceSearch)]
+        );
+        // The hold's repeats and its release give nothing but the end.
+        assert!(router
+            .route(&button(NormalizedInput::Repeat(PlayPause)), true)
+            .is_empty());
+        assert_eq!(
+            router.route(&button(NormalizedInput::Release(PlayPause)), true),
+            [Action::VoiceSearchEnd]
+        );
+    }
+
+    #[test]
+    fn a_canceled_voice_search_hold_ends_too() {
+        use PhysicalControl::PlayPause;
+        let mut router = voice_router(false, false);
+        router.route(&button(NormalizedInput::Press(PlayPause)), true);
+        router.route(&button(NormalizedInput::LongPress(PlayPause)), true);
+        assert_eq!(
+            router.route(&button(NormalizedInput::Cancel(PlayPause)), true),
+            [Action::VoiceSearchEnd]
+        );
+        // A press that never became a hold ends nothing.
+        router.route(&button(NormalizedInput::Press(PlayPause)), true);
+        assert!(router
+            .route(&button(NormalizedInput::Cancel(PlayPause)), true)
+            .is_empty());
+    }
+
+    #[test]
+    fn a_short_press_still_plays_and_pauses_with_voice_search_on() {
+        use PhysicalControl::PlayPause;
+        let mut router = voice_router(false, false);
+        assert_eq!(tap(&mut router, PlayPause, true), [Action::PlayPause]);
+        assert_eq!(tap(&mut router, PlayPause, false), [Action::PlayPause]);
+    }
+
+    #[test]
+    fn voice_search_listens_with_the_screen_off_too() {
+        use PhysicalControl::PlayPause;
+        let mut router = voice_router(false, false);
+        router.route(&button(NormalizedInput::Press(PlayPause)), false);
+        assert_eq!(
+            router.route(&button(NormalizedInput::LongPress(PlayPause)), false),
+            [Action::Command(Command::VoiceSearch)]
+        );
+        assert_eq!(
+            router.route(&button(NormalizedInput::Release(PlayPause)), false),
+            [Action::VoiceSearchEnd]
+        );
+    }
+
+    #[test]
+    fn voice_search_off_leaves_the_hold_as_it_was() {
+        use PhysicalControl::PlayPause;
+        let mut router = ActionRouter::default();
+        router.set_context(ButtonContext {
+            layout: Layout::default().with_voice_search(false),
+            ..ButtonContext::default()
+        });
+        router.route(&button(NormalizedInput::Press(PlayPause)), true);
+        assert_eq!(
+            router.route(&button(NormalizedInput::LongPress(PlayPause)), true),
+            [Action::ShowNowPlaying]
+        );
+        assert!(router
+            .route(&button(NormalizedInput::Release(PlayPause)), true)
+            .is_empty());
+    }
+
+    #[test]
+    fn protected_pages_never_listen() {
+        use PhysicalControl::PlayPause;
+        for (protected, keyboard) in [(true, false), (true, true)] {
+            let mut router = voice_router(protected, keyboard);
+            router.route(&button(NormalizedInput::Press(PlayPause)), true);
+            let held = router.route(&button(NormalizedInput::LongPress(PlayPause)), true);
+            assert!(
+                !held.contains(&Action::Command(Command::VoiceSearch)),
+                "{held:?}"
+            );
+            let released = router.route(&button(NormalizedInput::Release(PlayPause)), true);
+            assert!(!released.contains(&Action::VoiceSearchEnd), "{released:?}");
+        }
+    }
+
+    #[test]
+    fn power_never_starts_voice_search_and_a_press_assigned_to_it_is_inert() {
+        use PhysicalControl::{Power, Select};
+        let mut router = voice_router(false, false);
+        router.route(&button(NormalizedInput::Press(Power)), true);
+        let held = router.route(&button(NormalizedInput::LongPress(Power)), true);
+        assert!(!held.contains(&Action::Command(Command::VoiceSearch)));
+        // Voice Search given to a press: only a hold listens, so the press gives nothing.
+        router.set_context(ButtonContext {
+            layout: layout(&[(
+                Layer::Menus,
+                Control::Select,
+                Gesture::Press,
+                Command::VoiceSearch,
+            )]),
+            ..ButtonContext::default()
+        });
+        assert!(tap(&mut router, Select, true).is_empty());
     }
 
     #[test]
