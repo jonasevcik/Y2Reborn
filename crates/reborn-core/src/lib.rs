@@ -26,6 +26,8 @@ pub use screens::Screen;
 pub mod scrobble;
 mod sleep;
 pub mod sort;
+pub mod voice;
+pub mod voice_audio;
 pub mod whats_new;
 mod zones;
 pub use names::{joined_names, split_artists, split_genres};
@@ -1023,6 +1025,10 @@ pub struct Settings {
     /// first Y2 revision has the tuner but cannot receive, and there the entry is only in the way.
     #[serde(default = "default_true")]
     pub fm_radio: bool,
+    /// Voice Search is on (Settings, Customize, Buttons): holding Play/Pause listens for a song or an
+    /// artist. Off by default; turning it on asks to download the speech model.
+    #[serde(default)]
+    pub voice_search: bool,
     /// The version the last such notice named: each version is announced once, not after every
     /// restart or Wi-Fi connection.
     #[serde(default)]
@@ -1368,6 +1374,7 @@ impl Default for Settings {
             whats_new_after_update: false,
             whats_new_seen: String::new(),
             fm_radio: true,
+            voice_search: false,
             update_announced: String::new(),
             hp_level: HpLevel::Low,
             volume_scale: VOLUME_SCALE,
