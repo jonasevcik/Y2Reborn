@@ -49,6 +49,7 @@ mod storage_use;
 mod text;
 pub mod theme;
 mod time_zone;
+mod tune;
 mod ui_state;
 mod up_next;
 mod views_books;
@@ -410,10 +411,21 @@ pub struct RadioView {
     /// FM page: forced mono and the 76 MHz band; `None` when the kernel has no such control.
     pub fm_mono: Option<bool>,
     pub fm_wide: Option<bool>,
+    /// The FM tuner on Now Playing: the listed stations' frequencies (kHz, in order) it marks, where
+    /// its band starts (0: not told yet, 87.5 MHz), and the dBm and stereo of the station tuned.
+    pub fm_marks: Vec<u32>,
+    pub fm_low: u32,
+    pub fm_signal: Option<(i32, bool)>,
     /// What the FM station playing says (RDS): "Artist – Title" from its RT+ tags, else its radio text.
     pub fm_text: Option<String>,
 }
 impl RadioView {
+    /// The row of the first station in the FM list: below the tuner's row, and below "Tune
+    /// Manually" when the list carries it itself (a kernel without Mono and the band has no FM
+    /// Tuner page).
+    pub fn fm_first_station_row(&self) -> usize {
+        1 + usize::from(self.fm_mono.is_none() && self.fm_wide.is_none())
+    }
     /// A list kept in the given order (FM stations by frequency).
     pub fn set_stations_in_order(&mut self, stations: Vec<reborn_core::RadioStation>) {
         self.stations = stations;
@@ -536,6 +548,8 @@ pub struct Ui {
     pub volume_wheel: bool,
     /// Now Playing's seek screen while it shows (`scrub`).
     scrub: Option<scrub::Scrub>,
+    /// Now Playing's FM tuner while it shows, and until the tuner follows it (`tune`).
+    tune: Option<tune::Tune>,
     /// The skin's last frame showed a sprite sheet, so the next one differs (Y2Reborn #141).
     pub(crate) skin_animated: std::cell::Cell<bool>,
     /// The playing position last read and when: a skin's spinning cover turns smoothly between

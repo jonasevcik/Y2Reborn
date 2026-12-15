@@ -170,6 +170,7 @@ impl Ui {
                 Effect::Radio(RadioRequest::FmScan)
             }
             "radio_fm_cancel" => Effect::Radio(RadioRequest::FmCancel),
+            "radio_fm_manual" => self.fm_manual(m),
             "radio_fm_mono" => {
                 Effect::Radio(RadioRequest::FmMono(self.radio.fm_mono != Some(true)))
             }

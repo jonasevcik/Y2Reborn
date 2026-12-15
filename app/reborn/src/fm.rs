@@ -54,6 +54,17 @@ struct Rds {
     first: bool,
 }
 
+/// What the Radio screens show of a tuner that is there, searched or not, and with the stations it
+/// holds: frequencies saved by hand make a list even before the first search.
+fn listed(availability: Availability, scanned: bool, found: usize) -> FmView {
+    match availability {
+        Availability::NoTuner => FmView::Hidden,
+        Availability::NeedsFirmware => FmView::NeedsFirmware,
+        Availability::Ready if !scanned && found == 0 => FmView::NotScanned,
+        Availability::Ready => FmView::Ready { stations: found },
+    }
+}
+
 /// Percent of the running search. Until the kernel reports less than 100 the count is still the
 /// last search's, and counts as 0.
 fn search_progress(state: &mut State) -> u8 {
@@ -150,12 +161,7 @@ impl Runtime {
             }
             let scanned = saved(state, &file).scanned;
             let found = state.saved.as_ref().map_or(0, |s| s.stations.len());
-            match state.paths.availability() {
-                Availability::NoTuner => FmView::Hidden,
-                Availability::NeedsFirmware => FmView::NeedsFirmware,
-                Availability::Ready if !scanned => FmView::NotScanned,
-                Availability::Ready => FmView::Ready { stations: found },
-            }
+            listed(state.paths.availability(), scanned, found)
         })
     }
 
@@ -176,7 +182,7 @@ impl Runtime {
             && self.model.navigation.focus == 0
             && !self.ui.radio.stations.is_empty()
         {
-            self.model.navigation.focus = 1;
+            self.model.navigation.focus = self.ui.radio.fm_first_station_row();
         }
     }
 
@@ -192,7 +198,63 @@ impl Runtime {
         });
         self.ui.radio.fm_mono = mono;
         self.ui.radio.fm_wide = wide;
+        self.fm_marks();
         self.dirty.mark_render();
+    }
+
+    /// The tuner of Now Playing marks the listed stations and starts at the band's low end.
+    fn fm_marks(&mut self) {
+        let file = self.fm_file();
+        let (marks, low) = FM.with_borrow_mut(|state| {
+            let wide = state.paths.has("band") && saved(state, &file).wide;
+            let low = if wide { fm::KHZ_MIN_WIDE } else { fm::KHZ_MIN };
+            (saved(state, &file).stations.clone(), low)
+        });
+        if (&self.ui.radio.fm_marks, self.ui.radio.fm_low) != (&marks, low) {
+            self.ui.radio.fm_marks = marks;
+            self.ui.radio.fm_low = low;
+            self.dirty.mark_render();
+        }
+    }
+
+    /// Now Playing's tuner: the wheel rested on a frequency, so the tuner goes there. The station
+    /// starts as one chosen from the list does, with the name and logo it is known by.
+    fn fm_tune_to(&mut self, khz: u32) -> Result<(), String> {
+        // A search holds the tuner.
+        if FM.with_borrow(|state| state.search.is_some()) {
+            self.ui.flash("Searching…");
+            return Ok(());
+        }
+        let file = self.fm_file();
+        let station = FM.with_borrow_mut(|state| saved(state, &file).station(khz));
+        // The signal on screen is the station before's until the tuner is asked again.
+        self.ui.radio.fm_signal = None;
+        // A station the user paused (or paused in the 400 ms the wheel rested) stays paused: the
+        // next Play starts the frequency the tuner showed.
+        let start = self.model.playback != reborn_core::PlaybackState::Paused;
+        self.set_radio(station, start)
+    }
+
+    /// Radio > FM Radio > Tune Manually: the tuner of Now Playing, at the station playing, else at
+    /// the first one listed, else at the band's low end.
+    fn fm_open_tuner(&mut self) -> Result<(), String> {
+        if FM.with_borrow(|state| state.search.is_some()) {
+            return Err("Wait for the search to finish".into());
+        }
+        let playing = self.model.current().filter(|t| t.is_radio());
+        if playing.is_none_or(|t| !fm::is_fm(&t.path.to_string_lossy())) {
+            let file = self.fm_file();
+            let station = FM.with_borrow_mut(|state| {
+                let wide = state.paths.has("band") && saved(state, &file).wide;
+                let low = if wide { fm::KHZ_MIN_WIDE } else { fm::KHZ_MIN };
+                let saved = saved(state, &file);
+                saved.station(saved.stations.first().copied().unwrap_or(low))
+            });
+            self.play_radio(station)?;
+        }
+        self.fm_marks();
+        self.ui.start_tune(&self.model);
+        Ok(())
     }
 
     /// Change what `state/fm.json` holds and write it.
@@ -223,6 +285,29 @@ impl Runtime {
                 self.fm_choices();
                 self.ui.flash("Search Again to list this band");
             }
+            RadioRequest::FmKeep(khz) => {
+                if !fm::khz_valid(khz) {
+                    return Err("Not an FM frequency".into());
+                }
+                let mut kept = false;
+                self.fm_save(|saved| kept = saved.keep(khz))?;
+                self.ui.flash(if kept {
+                    "Saved to the FM list"
+                } else {
+                    "Removed from the FM list"
+                });
+                self.ui.radio.fm = self.fm_view();
+                self.fm_marks();
+                // Previous and Next rebuild their list from the FM list.
+                if self.radio_list.iter().any(|s| s.is_fm()) {
+                    self.radio_list.clear();
+                }
+                if self.ui.radio.last_request == Some(RadioRequest::Fm) {
+                    let stations = self.fm_stations();
+                    self.ui.radio.set_stations_in_order(stations);
+                }
+            }
+            RadioRequest::FmTuner => self.fm_open_tuner()?,
             RadioRequest::FmCancel => {
                 let _ = FM.with_borrow(|state| state.paths.cancel_scan());
             }
@@ -236,7 +321,11 @@ impl Runtime {
                 // The list opens on the first station below the tuner's row; a list without
                 // stations has other rows there (Hide FM Radio), so focus stays on the first.
                 if self.model.screen == reborn_core::Screen::RadioStations {
-                    self.model.navigation.focus = usize::from(!self.ui.radio.stations.is_empty());
+                    self.model.navigation.focus = if self.ui.radio.stations.is_empty() {
+                        0
+                    } else {
+                        self.ui.radio.fm_first_station_row()
+                    };
                 }
             }
         }
@@ -312,10 +401,7 @@ impl Runtime {
                     self.ui.flash("No FM stations found here");
                 }
                 // The names and choices stay: only the search result is new.
-                let found = self.fm_save(|saved| {
-                    saved.scanned = true;
-                    saved.stations = stations;
-                });
+                let found = self.fm_save(|saved| saved.found(stations));
                 if let Err(e) = found {
                     self.ui.flash(e);
                 }
@@ -334,6 +420,7 @@ impl Runtime {
             }
         }
         self.ui.radio.fm = self.fm_view();
+        self.fm_marks();
         if self.ui.radio.last_request == Some(reborn_core::RadioRequest::Fm) {
             let stations = self.fm_stations();
             self.ui.radio.set_stations_in_order(stations);
@@ -346,6 +433,15 @@ impl Runtime {
     /// station that is playing, which has no song titles to look for.
     pub(crate) fn fm_tick(&mut self) -> bool {
         self.share_tick();
+        // A start is finished by `poll_pending_reconfiguration`, which only a model action
+        // registers: the retune runs as one, and waits (still due) while the last start is open.
+        if self.pending_reconfiguration.is_none() && !self.model.screen_off {
+            if let Some(khz) = self.ui.tune_due(&self.model) {
+                if let Err(error) = self.with_model_action(|runtime| runtime.fm_tune_to(khz)) {
+                    self.ui.flash(error);
+                }
+            }
+        }
         let finished = FM.with_borrow_mut(|state| {
             let answer = state.search.as_ref().map(Receiver::try_recv);
             match answer {
@@ -358,8 +454,14 @@ impl Runtime {
             FM.with_borrow_mut(|state| state.search = None);
             self.fm_search_done(result);
         }
+        // The tuner of Now Playing shows the signal: asked more often while it is up.
+        let every = if self.ui.tuning(&self.model) {
+            Duration::from_secs(1)
+        } else {
+            EVERY
+        };
         let due = FM.with_borrow_mut(|state| {
-            let due = state.checked.is_none_or(|at| at.elapsed() >= EVERY);
+            let due = state.checked.is_none_or(|at| at.elapsed() >= every);
             if due {
                 state.checked = Some(Instant::now());
             }
@@ -371,6 +473,7 @@ impl Runtime {
                 self.ui.radio.fm = view;
                 self.dirty.mark_render();
             }
+            self.fm_marks();
         }
         self.fm_logo_tick();
         let playing = self.model.current().filter(|t| t.is_radio());
@@ -393,6 +496,13 @@ impl Runtime {
             Some(_) => None,
             None => state.paths.signal(),
         });
+        // Only the playing frequency's: right after a retune the chip may still answer for the one
+        // before.
+        let shown = signal.filter(|_| FM.with_borrow(|state| state.paths.frequency()) == Some(khz));
+        if self.ui.radio.fm_signal != shown {
+            self.ui.radio.fm_signal = shown;
+            self.dirty.mark_render();
+        }
         let line = match (self.model.playback, signal) {
             (PlaybackState::Playing, Some((_, true))) => "Stereo",
             (PlaybackState::Playing, Some((_, false))) => "Mono",
@@ -585,6 +695,19 @@ mod tests {
             rds.read -= RDS_EVERY;
         }
         collect_rds(state, file, 98_100)
+    }
+
+    #[test]
+    fn a_frequency_saved_by_hand_makes_a_list_before_any_search() {
+        let ready = |scanned, found| listed(Availability::Ready, scanned, found);
+        assert_eq!(ready(false, 0), FmView::NotScanned);
+        assert_eq!(ready(false, 1), FmView::Ready { stations: 1 });
+        assert_eq!(ready(true, 0), FmView::Ready { stations: 0 });
+        assert_eq!(listed(Availability::NoTuner, true, 3), FmView::Hidden);
+        assert_eq!(
+            listed(Availability::NeedsFirmware, false, 1),
+            FmView::NeedsFirmware
+        );
     }
 
     #[test]

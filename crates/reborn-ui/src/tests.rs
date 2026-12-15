@@ -5360,7 +5360,7 @@ fn fm_list_search_and_empty_pages() {
     assert!(hero.body.contains("antenna"));
     assert_eq!(
         page.rows.iter().map(|r| r.key.as_str()).collect::<Vec<_>>(),
-        ["radio_fm_scan"]
+        ["radio_fm_scan", "radio_fm_manual"]
     );
     assert_eq!(
         select_key(&mut ui, &mut m, "radio_fm_scan"),
@@ -5393,12 +5393,18 @@ fn fm_list_search_and_empty_pages() {
     let labels: Vec<_> = page.rows.iter().map(|r| r.label.as_str()).collect();
     assert_eq!(
         labels,
-        ["Search Again", "FM 87.6 MHz", "FM 98.1 MHz", "FM 104.0 MHz"]
+        [
+            "Search Again",
+            "Tune Manually",
+            "FM 87.6 MHz",
+            "FM 98.1 MHz",
+            "FM 104.0 MHz"
+        ]
     );
-    assert_eq!(page.rows[2].secondary, "");
+    assert_eq!(page.rows[3].secondary, "");
     ui.radio.favorites = vec![fm(98_100).key().to_owned()];
     let page = crate::pages::page(&ui, &m, &m.library.tracks.clone());
-    assert_eq!(page.rows[2].secondary, "Favorite");
+    assert_eq!(page.rows[3].secondary, "Favorite");
     // Choosing a station plays it like any radio station.
     m.navigation.focus = 1;
     assert_eq!(
@@ -5433,11 +5439,17 @@ fn fm_names_text_and_the_pages_choices() {
         let page = crate::pages::page(ui, m, &m.library.tracks);
         page.rows.iter().map(|r| r.key.clone()).collect::<Vec<_>>()
     };
-    assert_eq!(keys(&ui, &m), ["radio_fm_scan", "station:0"]);
+    assert_eq!(
+        keys(&ui, &m),
+        ["radio_fm_scan", "radio_fm_manual", "station:0"]
+    );
+    // The player focuses the first station of the list by this row.
+    assert_eq!(keys(&ui, &m)[ui.radio.fm_first_station_row()], "station:0");
     ui.radio.fm_mono = Some(false);
     ui.radio.fm_wide = Some(false);
     // With them: one "FM Tuner" row above the stations, nothing below.
     assert_eq!(keys(&ui, &m), ["radio_fm_tuner", "station:0"]);
+    assert_eq!(keys(&ui, &m)[ui.radio.fm_first_station_row()], "station:0");
     let page = crate::pages::page(&ui, &m, &m.library.tracks);
     assert_eq!(page.rows[0].label, "FM Tuner");
     assert_eq!(page.rows[0].secondary, "Stereo · 87.5 – 108 MHz");
@@ -5460,6 +5472,7 @@ fn fm_names_text_and_the_pages_choices() {
     assert_eq!(
         rows,
         [
+            ("Tune Manually", crate::RowKind::Chevron, ""),
             ("Search Again", crate::RowKind::Chevron, ""),
             ("Mono", crate::RowKind::Toggle(false), ""),
             ("Wide Band", crate::RowKind::Toggle(false), ""),
@@ -5474,8 +5487,8 @@ fn fm_names_text_and_the_pages_choices() {
     ui.radio.fm_mono = Some(true);
     ui.radio.fm_wide = Some(true);
     let page = crate::pages::page(&ui, &m, &m.library.tracks);
-    assert_eq!(page.rows[1].kind, crate::RowKind::Toggle(true));
     assert_eq!(page.rows[2].kind, crate::RowKind::Toggle(true));
+    assert_eq!(page.rows[3].kind, crate::RowKind::Toggle(true));
     assert_eq!(
         select_key(&mut ui, &mut m, "radio_fm_band"),
         Effect::Radio(RadioRequest::FmBand(false))
@@ -6054,19 +6067,20 @@ fn now_playing_fm_offers_mono_where_the_tuner_can_force_it() {
     // A kernel without the control: nothing new.
     assert_eq!(
         labels(&ui, &m),
-        ["Add to Favorites", "Station Info", "Stop Radio"]
+        ["Tune", "Add to Favorites", "Station Info", "Stop Radio"]
     );
     ui.radio.fm_mono = Some(false);
     assert_eq!(
         labels(&ui, &m),
         [
+            "Tune",
             "Add to Favorites",
             "Station Info",
             "Play in Mono",
             "Stop Radio"
         ]
     );
-    m.navigation.modal_focus = 2;
+    m.navigation.modal_focus = 3;
     assert_eq!(
         ui.model_action(&mut m, Action::Select),
         Effect::Radio(RadioRequest::FmMono(true))
@@ -6075,8 +6089,8 @@ fn now_playing_fm_offers_mono_where_the_tuner_can_force_it() {
     // Mono on: the row names the way back.
     ui.radio.fm_mono = Some(true);
     ui.model_action(&mut m, Action::Select);
-    assert_eq!(labels(&ui, &m)[2], "Back to Stereo");
-    m.navigation.modal_focus = 2;
+    assert_eq!(labels(&ui, &m)[3], "Back to Stereo");
+    m.navigation.modal_focus = 3;
     assert_eq!(
         ui.model_action(&mut m, Action::Select),
         Effect::Radio(RadioRequest::FmMono(false))
@@ -10490,4 +10504,205 @@ fn an_fm_station_with_its_logo_says_its_frequency_beside_it_and_on_now_playing()
     let waiting = drawn_text(&ui.draw(&m, &tracks, false));
     assert!(waiting.contains("FM RADIO"), "{waiting}");
     assert!(!waiting.contains("FM 99.4 MHz"), "{waiting}");
+}
+
+/// Now Playing on an FM station with a few listed ones, the tuner not yet open.
+fn tuner_on(khz: u32) -> (Ui, AppModel) {
+    let mut ui = radios();
+    let mut m = app(Screen::NowPlaying);
+    let on_air = fm(khz);
+    m.replace_queue(vec![Track::radio(&on_air)], 0).unwrap();
+    ui.radio.now = Some(on_air);
+    ui.radio.fm_marks = vec![90_400, 98_100, 104_500];
+    (ui, m)
+}
+
+/// A moment after the wheel last moved, past the rest the tuner waits for.
+fn rested() -> std::time::Instant {
+    std::time::Instant::now() + std::time::Duration::from_millis(450)
+}
+
+fn turn(ui: &mut Ui, m: &mut AppModel, action: Action) -> Effect {
+    let tracks = std::mem::take(&mut m.library.tracks);
+    let effect = ui.action(m, &tracks, action);
+    m.library.tracks = tracks;
+    effect
+}
+
+#[test]
+fn the_fm_tuner_follows_the_wheel_and_tunes_once_it_rests() {
+    let (mut ui, mut m) = tuner_on(98_100);
+    let start = std::time::Instant::now();
+    // Not open: the wheel is the volume.
+    assert_eq!(ui.tune_target(&m), None);
+    ui.start_tune(&m);
+    assert!(ui.tuning(&m));
+    assert_eq!(ui.tune_target(&m), Some(98_100));
+    // A detent is 0.1 MHz, a fast spin 0.5; the tuner is not touched meanwhile.
+    for (action, khz) in [
+        (Action::WheelClockwise(1), 98_200),
+        (Action::WheelCounterClockwise(1), 98_100),
+        (Action::WheelCounterClockwise(2), 98_000),
+        (Action::WheelClockwise(4), 98_500),
+        (Action::SeekForward, 98_600),
+        (Action::SeekBackward, 98_500),
+    ] {
+        assert_eq!(turn(&mut ui, &mut m, action), Effect::None);
+        assert_eq!(ui.tune_target(&m), Some(khz), "{action:?}");
+    }
+    assert_eq!(ui.tune_due_at(&m, start), None);
+    assert_eq!(ui.tune_due_at(&m, rested()), Some(98_500));
+    assert_eq!(ui.tune_due_at(&m, rested()), None);
+    // Back on the frequency that plays: nothing to tune.
+    turn(&mut ui, &mut m, Action::WheelCounterClockwise(4));
+    turn(&mut ui, &mut m, Action::WheelClockwise(1));
+    assert_eq!(ui.tune_target(&m), Some(98_100));
+    assert_eq!(ui.tune_due_at(&m, rested()), None);
+}
+
+#[test]
+fn the_fm_tuner_stays_in_its_band_and_jumps_between_the_listed_stations() {
+    let (mut ui, mut m) = tuner_on(87_600);
+    ui.start_tune(&m);
+    turn(&mut ui, &mut m, Action::WheelCounterClockwise(5));
+    assert_eq!(ui.tune_target(&m), Some(87_500));
+    // The wide band reaches 76 MHz; the top is 108.
+    ui.radio.fm_low = 76_000;
+    for _ in 0..30 {
+        turn(&mut ui, &mut m, Action::WheelCounterClockwise(5));
+    }
+    assert_eq!(ui.tune_target(&m), Some(76_000));
+    for _ in 0..70 {
+        turn(&mut ui, &mut m, Action::WheelClockwise(5));
+    }
+    assert_eq!(ui.tune_target(&m), Some(108_000));
+    // Next and Previous go to the listed station after and before, around the ends.
+    for (action, khz) in [
+        (Action::NextTrack, 90_400),
+        (Action::NextTrack, 98_100),
+        (Action::PreviousTrack, 90_400),
+        (Action::PreviousTrack, 104_500),
+    ] {
+        turn(&mut ui, &mut m, action);
+        assert_eq!(ui.tune_target(&m), Some(khz), "{action:?}");
+    }
+}
+
+#[test]
+fn the_fm_tuner_saves_with_select_and_closes_with_back_but_keeps_its_last_stop() {
+    let (mut ui, mut m) = tuner_on(98_100);
+    ui.start_tune(&m);
+    turn(&mut ui, &mut m, Action::WheelClockwise(1));
+    // Select saves what the readout shows, and the tuner stays up.
+    assert_eq!(
+        turn(&mut ui, &mut m, Action::Select),
+        Effect::Radio(reborn_core::RadioRequest::FmKeep(98_200))
+    );
+    assert!(ui.tuning(&m));
+    // Volume goes on while the tuner is up; the volume keys are not the wheel.
+    assert!(matches!(
+        turn(&mut ui, &mut m, Action::VolumeUp),
+        Effect::AdjustVolume(_)
+    ));
+    assert!(ui.tuning(&m));
+    // Back closes it, and the frequency the wheel left a moment ago is still tuned.
+    assert_eq!(turn(&mut ui, &mut m, Action::Back), Effect::None);
+    assert!(!ui.tuning(&m));
+    assert_eq!(m.screen, Screen::NowPlaying);
+    assert_eq!(ui.tune_due_at(&m, rested()), Some(98_200));
+    // Anything else closes it and goes on as usual.
+    ui.start_tune(&m);
+    turn(&mut ui, &mut m, Action::Home);
+    assert!(!ui.tuning(&m));
+    assert_eq!(m.screen, Screen::Home);
+}
+
+#[test]
+fn the_fm_tuner_opens_from_the_options_of_a_station_and_only_there() {
+    let (mut ui, mut m) = tuner_on(98_100);
+    ui.model_action(&mut m, Action::Select);
+    // The first row of a station's options.
+    m.navigation.modal_focus = 0;
+    assert_eq!(ui.model_action(&mut m, Action::Select), Effect::None);
+    assert!(m.navigation.modal.is_none() && ui.tuning(&m));
+    // A song, or a station that is not on the tuner, has none.
+    let mut song = app(Screen::NowPlaying);
+    let mut other = radios();
+    other.start_tune(&song);
+    assert!(!other.tuning(&song));
+    let online = station("Jazz One", "a-1");
+    song.replace_queue(vec![Track::radio(&online)], 0).unwrap();
+    other.radio.now = Some(online);
+    other.start_tune(&song);
+    assert!(!other.tuning(&song));
+    // Something over Now Playing takes the panel away.
+    m.navigation.modal = Some(reborn_core::Modal::ContextMenu);
+    assert!(!ui.tuning(&m));
+}
+
+#[test]
+fn the_fm_tuner_panel_shows_the_frequency_the_signal_and_what_the_keys_do() {
+    let (mut ui, mut m) = tuner_on(98_100);
+    ui.radio.fm_signal = Some((-58, true));
+    ui.start_tune(&m);
+    let tracks = m.library.tracks.clone();
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    assert!(
+        text.contains("98.1 MHz") && text.contains("In list"),
+        "{text}"
+    );
+    assert!(
+        text.contains("-58 dBm") && text.contains("Select removes it"),
+        "{text}"
+    );
+    assert!(text.contains("98.0") && text.contains("98.5"), "{text}");
+    // A frequency the search did not list; the signal is the station playing's, not this one's.
+    turn(&mut ui, &mut m, Action::WheelClockwise(1));
+    let text = drawn_text(&ui.draw(&m, &tracks, false));
+    assert!(
+        text.contains("98.2 MHz") && !text.contains("In list"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("dBm") && text.contains("Select saves it"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_fm_page_offers_tuning_by_hand_also_when_a_search_found_nothing() {
+    let mut ui = radios();
+    let mut m = app(Screen::RadioStations);
+    ui.radio.last_request = Some(reborn_core::RadioRequest::Fm);
+    ui.radio.fm = FmView::Ready { stations: 0 };
+    let keys: Vec<String> = ui
+        .rows(&m, &m.library.tracks)
+        .into_iter()
+        .map(|r| r.key)
+        .collect();
+    assert_eq!(keys, ["radio_fm_scan", "radio_fm_hide", "radio_fm_manual"]);
+    assert_eq!(
+        select_key(&mut ui, &mut m, "radio_fm_manual"),
+        Effect::Radio(reborn_core::RadioRequest::FmTuner)
+    );
+    assert_eq!(m.screen, Screen::NowPlaying);
+}
+
+#[test]
+fn the_fm_tuner_waits_for_a_search_and_a_list_without_the_page_has_the_row() {
+    let (mut ui, m) = tuner_on(98_100);
+    ui.radio.fm = FmView::Scanning { progress: 10 };
+    ui.start_tune(&m);
+    assert!(!ui.tuning(&m));
+    // A kernel with neither Mono nor the band has no FM Tuner page: the list offers the way.
+    ui.radio.fm = FmView::Ready { stations: 1 };
+    ui.radio.last_request = Some(reborn_core::RadioRequest::Fm);
+    ui.radio.set_stations_in_order(vec![fm(98_100)]);
+    let m = app(Screen::RadioStations);
+    let keys: Vec<String> = ui
+        .rows(&m, &m.library.tracks)
+        .into_iter()
+        .map(|r| r.key)
+        .collect();
+    assert_eq!(keys, ["radio_fm_scan", "radio_fm_manual", "station:0"]);
 }
