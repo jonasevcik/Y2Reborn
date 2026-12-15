@@ -170,6 +170,8 @@ fn fm_stations(ui: &Ui) -> Page {
                 } else {
                     vec![]
                 },
+                // A search that found nothing is not the end of the band.
+                vec![row("Tune Manually", "radio_fm_manual", "")],
             ]
             .concat(),
         );
@@ -177,6 +179,10 @@ fn fm_stations(ui: &Ui) -> Page {
     // The tuner's own row first, so the controls are in view when the list opens (focus starts on
     // the first station); nothing after the stations.
     let mut rows = vec![fm_tuner_entry(r)];
+    // Without the FM Tuner page (a kernel without Mono and the band) the list has the way itself.
+    if r.fm_mono.is_none() && r.fm_wide.is_none() {
+        rows.push(row("Tune Manually", "radio_fm_manual", ""));
+    }
     rows.extend(
         r.stations
             .iter()
@@ -207,7 +213,10 @@ const FM_WIDE: &str = "76 – 108 MHz";
 /// its On/Off, so the band's range is in the hint under the page.
 pub(crate) fn fm_tuner(ui: &Ui) -> Page {
     let r = &ui.radio;
-    let mut rows = vec![row("Search Again", "radio_fm_scan", "").with_kind(RowKind::Chevron)];
+    let mut rows = vec![
+        row("Tune Manually", "radio_fm_manual", "").with_kind(RowKind::Chevron),
+        row("Search Again", "radio_fm_scan", "").with_kind(RowKind::Chevron),
+    ];
     if let Some(mono) = r.fm_mono {
         rows.push(row("Mono", "radio_fm_mono", "").with_kind(RowKind::Toggle(mono)));
     }

@@ -16,7 +16,7 @@ use crate::rds;
 pub use reborn_core::mhz;
 use reborn_core::RadioStation;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -66,7 +66,7 @@ impl Default for Paths {
     }
 }
 
-fn khz_valid(khz: u32) -> bool {
+pub fn khz_valid(khz: u32) -> bool {
     (KHZ_MIN_WIDE..=KHZ_MAX).contains(&khz) && khz.is_multiple_of(50)
 }
 
@@ -100,6 +100,9 @@ pub fn is_fm(url: &str) -> bool {
 pub struct Saved {
     pub scanned: bool,
     pub stations: Vec<u32>,
+    /// The frequencies the owner saved by tuning by hand (`keep`): a search leaves them in the list.
+    #[serde(default)]
+    pub manual: BTreeSet<u32>,
     /// Station names heard over RDS, by kHz.
     #[serde(default)]
     pub names: BTreeMap<u32, String>,
@@ -163,6 +166,32 @@ impl StationId {
 }
 
 impl Saved {
+    /// Put a frequency into the list of stations, or take it out; true when it is in the list now.
+    /// One put in is kept over searches, one taken out comes back when a search finds it.
+    pub fn keep(&mut self, khz: u32) -> bool {
+        if let Some(at) = self.stations.iter().position(|&k| k == khz) {
+            self.stations.remove(at);
+            self.manual.remove(&khz);
+            return false;
+        }
+        if !khz_valid(khz) {
+            return false;
+        }
+        self.stations.push(khz);
+        self.stations.sort_unstable();
+        self.manual.insert(khz);
+        true
+    }
+
+    /// What a search found, with the frequencies saved by hand in the list.
+    pub fn found(&mut self, mut stations: Vec<u32>) {
+        stations.extend(self.manual.iter().copied());
+        stations.sort_unstable();
+        stations.dedup();
+        self.stations = stations;
+        self.scanned = true;
+    }
+
     /// The station as lists and Station Info show it: its name once heard, its logo once known (the
     /// owner's own before its broadcaster's), and what its codes and broadcaster say about it.
     pub fn station(&self, khz: u32) -> RadioStation {
@@ -214,7 +243,10 @@ pub fn load(path: &Path) -> Saved {
         .ok()
         .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
         .map(|mut s| {
+            s.manual.retain(|k| khz_valid(*k));
             s.stations.retain(|k| khz_valid(*k));
+            s.stations.extend(s.manual.iter().copied());
+            s.stations.sort_unstable();
             s.stations.dedup();
             // A broadcaster asked before it was asked for more than the logo is asked once more.
             for id in s.ids.values_mut().filter(|id| id.about.is_none()) {
@@ -656,6 +688,55 @@ mod tests {
         let back = load(&path);
         assert_eq!((&back.ids, &back.ecc), (&saved.ids, &saved.ecc));
         assert!(back.own.is_empty());
+    }
+
+    #[test]
+    fn a_frequency_kept_by_hand_stays_in_the_list_over_searches() {
+        let mut saved = Saved {
+            scanned: true,
+            stations: vec![90_400, 98_100],
+            ..Saved::default()
+        };
+        assert!(saved.keep(95_500));
+        assert_eq!(saved.stations, [90_400, 95_500, 98_100]);
+        // A frequency the tuner cannot take is not put in.
+        assert!(!saved.keep(60_000));
+        assert!(!saved.stations.contains(&60_000));
+        // A search lists what it found and what was kept by hand.
+        saved.found(vec![98_100, 101_300]);
+        assert_eq!(saved.stations, [95_500, 98_100, 101_300]);
+        assert!(saved.scanned);
+        // Taking one out of the list takes it out for good, a found one until it is found again.
+        assert!(!saved.keep(95_500));
+        assert!(!saved.keep(98_100));
+        saved.found(vec![98_100]);
+        assert_eq!(saved.stations, [98_100]);
+        assert!(saved.manual.is_empty());
+    }
+
+    #[test]
+    fn what_was_kept_by_hand_survives_a_restart_and_an_old_file_loads() {
+        let dir = tempdir("manual");
+        let path = dir.path().join("state/fm.json");
+        let mut saved = Saved::default();
+        saved.keep(104_500);
+        save(&path, &saved).unwrap();
+        let back = load(&path);
+        assert_eq!(
+            (back.stations, back.manual),
+            (vec![104_500], [104_500].into())
+        );
+        // A file from before it: the list is as it was, nothing kept by hand.
+        fs::write(&path, r#"{"scanned":true,"stations":[98100]}"#).unwrap();
+        let old = load(&path);
+        assert_eq!((old.stations, old.manual.len()), (vec![98_100], 0));
+        // A kept frequency missing from the list (an older version wrote the list back) is in it.
+        fs::write(
+            &path,
+            r#"{"scanned":true,"stations":[98100],"manual":[104500]}"#,
+        )
+        .unwrap();
+        assert_eq!(load(&path).stations, [98_100, 104_500]);
     }
 
     #[test]

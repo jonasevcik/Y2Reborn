@@ -59,7 +59,9 @@ impl Runtime {
             | RadioRequest::FmCancel
             | RadioRequest::FmShow(_)
             | RadioRequest::FmMono(_)
-            | RadioRequest::FmBand(_) => return self.fm_request(request),
+            | RadioRequest::FmBand(_)
+            | RadioRequest::FmKeep(_)
+            | RadioRequest::FmTuner => return self.fm_request(request),
             RadioRequest::Favorites => local(&mut self.ui, self.radio_favorites.clone()),
             RadioRequest::Own => {
                 let stations = own_stations(&self.storage_roots());
@@ -177,6 +179,16 @@ impl Runtime {
         self.dirty.mark_render();
     }
     pub(crate) fn play_radio(&mut self, station: reborn_core::RadioStation) -> Result<(), String> {
+        self.set_radio(station, true)
+    }
+    /// Make `station` the current one. `start` false leaves it for the next Play to start: the
+    /// tuner's retune of a paused station does not wake it. An FM pause releases the sink, never
+    /// holds it, so Play loads the new frequency.
+    pub(crate) fn set_radio(
+        &mut self,
+        station: reborn_core::RadioStation,
+        start: bool,
+    ) -> Result<(), String> {
         if !station.is_fm() && self.ui.wifi.status == WifiStatus::Disconnected {
             return Err("Connect to Wi-Fi to listen to radio".into());
         }
@@ -205,6 +217,12 @@ impl Runtime {
         // The previous station's colour is not this one's: the default until its logo (if any) is
         // decoded, which sets the colour again.
         self.ui.accent = 0;
+        if !start {
+            self.radio_current = Some(station);
+            self.dirty.mark_both();
+            self.checkpoint();
+            return Ok(());
+        }
         self.load()?;
         if !station.uuid.is_empty() {
             // The directory counts plays for its popularity lists; best effort.

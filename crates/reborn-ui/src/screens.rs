@@ -461,6 +461,11 @@ fn skinned_overlays(
                 }
             }
         }
+        if ui.tuning(m) {
+            let at = c.draw.len();
+            ui.draw_tune(c, m);
+            skin::remap(c, at, &skin.palette, ui.cover_accent());
+        }
     }
     if ui.alert.is_none()
         && ui.pairing.is_none()
@@ -614,6 +619,7 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
     } else {
         ui.draw_folding(c);
         ui.draw_scrub(c, m);
+        ui.draw_tune(c, m);
     }
     if let Some(banner) = ui.battery_banner(m) {
         components::toast(c, &banner, Tone::Error);

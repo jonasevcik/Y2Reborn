@@ -171,4 +171,8 @@ pub enum RadioRequest {
     /// FM page: forced mono, and searching from 76 MHz.
     FmMono(bool),
     FmBand(bool),
+    /// Tuning by hand: put this frequency into the FM list, or take it out.
+    FmKeep(u32),
+    /// The FM page's Tune Manually: play a frequency to tune from, and open the tuner on Now Playing.
+    FmTuner,
 }
