@@ -15,6 +15,9 @@ impl Ui {
         if let Some(effect) = self.scrub_action(m, action) {
             return effect;
         }
+        if let Some(effect) = self.tune_action(m, action) {
+            return effect;
+        }
         if let Action::Command(command) = action {
             let effect = self.run_command(m, tracks, command);
             if matches!(effect, Effect::AdjustVolume(_)) {

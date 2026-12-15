@@ -42,6 +42,7 @@ fn entry_style(key: &str) -> (u32, Icon) {
         "radio_fm" => (0xFF9F43FF, Icon::Broadcast),
         "radio_fm_scan" => (0x6EA0FFFF, Icon::Search),
         "radio_fm_tuner" => (0xFF9F43FF, Icon::Sliders),
+        "radio_fm_manual" => (0x5CCB7AFF, Icon::Sliders),
         _ => (color::MUTED, Icon::Broadcast),
     }
 }

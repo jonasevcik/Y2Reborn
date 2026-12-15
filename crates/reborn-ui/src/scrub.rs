@@ -18,7 +18,7 @@ pub(crate) struct Scrub {
 
 impl Ui {
     /// Now Playing with nothing over it: the only place the seek screen shows.
-    fn scrub_screen(&self, m: &AppModel) -> bool {
+    pub(crate) fn scrub_screen(&self, m: &AppModel) -> bool {
         m.screen == Screen::NowPlaying
             && !m.screen_off
             && m.navigation.modal.is_none()

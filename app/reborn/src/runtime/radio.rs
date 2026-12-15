@@ -10,10 +10,11 @@ fn position(list: &[reborn_core::RadioStation], key: &str) -> Option<usize> {
 fn fm_zap_list(
     mut found: Vec<reborn_core::RadioStation>,
     current: &str,
+    station: impl FnOnce(u32) -> reborn_core::RadioStation,
 ) -> Vec<reborn_core::RadioStation> {
     use reborn_platform::fm;
     if let (None, Some(khz)) = (position(&found, current), fm::station_khz(current)) {
-        found.push(fm::station(khz, None));
+        found.push(station(khz));
         found.sort_by_key(|s| fm::station_khz(&s.url));
     }
     found
@@ -59,7 +60,9 @@ impl Runtime {
             | RadioRequest::FmCancel
             | RadioRequest::FmShow(_)
             | RadioRequest::FmMono(_)
-            | RadioRequest::FmBand(_) => return self.fm_request(request),
+            | RadioRequest::FmBand(_)
+            | RadioRequest::FmKeep(_)
+            | RadioRequest::FmTuner => return self.fm_request(request),
             RadioRequest::Favorites => local(&mut self.ui, self.radio_favorites.clone()),
             RadioRequest::Own => {
                 let stations = own_stations(&self.storage_roots());
@@ -177,6 +180,16 @@ impl Runtime {
         self.dirty.mark_render();
     }
     pub(crate) fn play_radio(&mut self, station: reborn_core::RadioStation) -> Result<(), String> {
+        self.set_radio(station, true)
+    }
+    /// Make `station` the current one. `start` false leaves it for the next Play to start: the
+    /// tuner's retune of a paused station does not wake it. An FM pause releases the sink, never
+    /// holds it, so Play loads the new frequency.
+    pub(crate) fn set_radio(
+        &mut self,
+        station: reborn_core::RadioStation,
+        start: bool,
+    ) -> Result<(), String> {
         if !station.is_fm() && self.ui.wifi.status == WifiStatus::Disconnected {
             return Err("Connect to Wi-Fi to listen to radio".into());
         }
@@ -200,6 +213,12 @@ impl Runtime {
         self.ui.radio.set_song(None);
         self.ui.radio.fm_text = None;
         self.drop_station_picture();
+        if !start {
+            self.radio_current = Some(station);
+            self.dirty.mark_both();
+            self.checkpoint();
+            return Ok(());
+        }
         self.load()?;
         if !station.uuid.is_empty() {
             // The directory counts plays for its popularity lists; best effort.
@@ -299,7 +318,8 @@ impl Runtime {
         };
         if position(&self.radio_list, &current).is_none() {
             if reborn_platform::fm::is_fm(&current) {
-                self.radio_list = fm_zap_list(self.fm_stations(), &current);
+                let stations = self.fm_stations();
+                self.radio_list = fm_zap_list(stations, &current, |khz| self.fm_station(khz));
             } else if let Some(list) = resume_zap_list(&current, &self.radio_favorites, || {
                 reborn_platform::radio::own_stations(&self.storage_roots())
             }) {
@@ -389,14 +409,17 @@ mod tests {
         let urls = |list: Vec<reborn_core::RadioStation>| {
             list.into_iter().map(|s| s.url).collect::<Vec<_>>()
         };
+        let known = |khz| reborn_platform::fm::station(khz, Some("ALPHA"));
         assert_eq!(
-            urls(fm_zap_list(found.clone(), "fm:98100")),
+            urls(fm_zap_list(found.clone(), "fm:98100", known)),
             ["fm:87600", "fm:98100", "fm:104000"]
         );
         assert_eq!(
-            urls(fm_zap_list(found, "fm:99700")),
+            urls(fm_zap_list(found.clone(), "fm:99700", known)),
             ["fm:87600", "fm:98100", "fm:99700", "fm:104000"]
         );
+        // The unlisted one keeps what is known of it.
+        assert_eq!(fm_zap_list(found, "fm:99700", known)[2].name, "ALPHA");
     }
 
     fn stream(uuid: &str, url: &str) -> reborn_core::RadioStation {

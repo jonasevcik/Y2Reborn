@@ -27,6 +27,12 @@ impl Ui {
             if self.radio.now.is_some() {
                 rows.insert(1, Item::new("Station Info", "radio_info_current"));
             }
+            // An FM station can be tuned by hand: its first option. Not while a search holds
+            // the tuner.
+            let searching = matches!(self.radio.fm, crate::FmView::Scanning { .. });
+            if self.radio.now.as_ref().is_some_and(|s| s.is_fm()) && !searching {
+                rows.insert(0, Item::new("Tune", "radio_fm_tune"));
+            }
             // An FM station on a tuner that can force Mono: the action, named for what it does.
             if let (Some(mono), true) = (
                 self.radio.fm_mono,

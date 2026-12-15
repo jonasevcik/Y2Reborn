@@ -206,6 +206,9 @@ fn fm_pages(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Se
             m.position_ms = 74_000;
             m.playback = reborn_core::PlaybackState::Playing;
         }),
+        case("68k-fm-tuner", at(Screen::NowPlaying, ""), tuner(0)),
+        // The wheel is one fast detent on: a frequency no search listed, not tuned yet.
+        case("68l-fm-tuner-moved", at(Screen::NowPlaying, ""), tuner(1)),
         case(
             "68b-fm-searching",
             at(Screen::RadioStations, fm),
@@ -223,6 +226,26 @@ fn fm_pages(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, Se
             },
         ),
     ]
+}
+
+/// Now Playing on the third station with the tuner open and the wheel turned `detents` fast ones.
+fn tuner(detents: u8) -> impl Fn(&mut reborn_ui::Ui, &mut AppModel) {
+    move |ui, m| {
+        let found = fm_found();
+        let station = found[2].clone();
+        let mut track = reborn_core::Track::radio(&station);
+        track.artist = "Stereo".into();
+        let _ = m.replace_queue(vec![track], 0);
+        ui.radio.now = Some(station);
+        ui.radio.fm_marks = found.iter().filter_map(|s| s.fm_khz()).collect();
+        ui.radio.fm_signal = Some((-58, true));
+        ui.radio.favorites = vec![found[1].key().to_owned()];
+        m.playback = reborn_core::PlaybackState::Playing;
+        ui.start_tune(m);
+        for _ in 0..detents {
+            ui.action(m, &[], reborn_core::Action::WheelClockwise(3));
+        }
+    }
 }
 
 /// FM stations whose broadcaster has a logo (made up here, not a real one).

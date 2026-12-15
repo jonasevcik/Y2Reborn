@@ -369,6 +369,11 @@ impl Ui {
                 Self::close_modal(m);
                 return Effect::StopPlayback;
             }
+            "radio_fm_tune" => {
+                Self::close_modal(m);
+                self.start_tune(m);
+                return Effect::None;
+            }
             "radio_fm_mono" => {
                 let mono = self.radio.fm_mono != Some(true);
                 Self::close_modal(m);

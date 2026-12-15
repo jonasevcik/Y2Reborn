@@ -308,6 +308,12 @@ const HELP: &[Help] = &[
     ),
     // FM Tuner (opened from the FM station list).
     help(
+        "radio_fm_manual",
+        "Turn the wheel to pick any frequency, also one a search missed. Select saves it in the \
+         FM list.",
+        "",
+    ),
+    help(
         "radio_fm_scan",
         "Looks for stations again. The wired headphones are the antenna: keep them plugged in.",
         "",
