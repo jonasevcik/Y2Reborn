@@ -1294,6 +1294,7 @@ impl MainLoop {
                 self.input_screen_off = rt.model.screen_off;
             }
             self.action_router.begin_batch();
+            input.own_wheel(!rt.model.screen_off);
             for event in input.poll() {
                 // The first frame is revealed under the boot cover; input only
                 // counts once the finished UI is fully visible.
@@ -2240,6 +2241,9 @@ impl MainLoop {
 
     /// Idle work in the dark, then the wait for the next pass.
     fn wait(&mut self, rt: &mut Runtime) {
+        if let (true, Some(input)) = (rt.model.screen_off, &mut self.inputs) {
+            input.own_wheel(false);
+        }
         // Screen off and no scan running: a long library's lists are made
         // now, one a pass, not when the screen is woken (Beta 8.39). Input
         // still comes between the pieces.

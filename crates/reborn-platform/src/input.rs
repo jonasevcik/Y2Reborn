@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+use crate::wheel_steps::OwnWheel;
 use reborn_core::{
     buttons::{ButtonContext, Command, Control, Gesture, Layer, Layout},
     Action, NormalizedInput, NowPlayingWheel, PhysicalControl, ScreenOffButtons,
@@ -284,12 +285,17 @@ pub struct InputManager {
     hold: Duration,
     /// The spin that suggests letters (Fast Scrolling > Letters Start).
     letter_gate: (u64, u32),
+    /// Reborn's own wheel steps (prototype): `None` until first asked for.
+    own_wheel: Option<Option<OwnWheel>>,
 }
 
 impl InputManager {
     /// Saved press ages and wheel cadence do not cross whole-system sleep.
     /// Unmatched releases remain Cancel events; evdev overflow recovery is kept.
     pub fn resumed(&mut self) {
+        if let Some(Some(wheel)) = &mut self.own_wheel {
+            wheel.set_lit(false);
+        }
         // Closing evdev drops all old edges, even beyond the bounded read
         // budget. Rediscover current identities and retry if resume hides one.
         self.files.clear();
@@ -347,6 +353,7 @@ impl InputManager {
             epoch: Instant::now(),
             hold: LONG_PRESS,
             letter_gate: LETTER_GATE,
+            own_wheel: None,
         }
     }
 
@@ -362,6 +369,7 @@ impl InputManager {
             epoch: Instant::now(),
             hold: LONG_PRESS,
             letter_gate: LETTER_GATE,
+            own_wheel: None,
         }
     }
 
@@ -393,6 +401,13 @@ impl InputManager {
             LONG_PRESS
         } else {
             self.hold
+        }
+    }
+
+    /// Reborn makes the wheel's steps while the screen is on.
+    pub fn own_wheel(&mut self, lit: bool) {
+        if let Some(wheel) = self.own_wheel.get_or_insert_with(OwnWheel::open) {
+            wheel.set_lit(lit);
         }
     }
 
@@ -707,9 +722,26 @@ impl InputManager {
             // repeating indefinitely. Recovery never synthesizes activation.
             return self.cancel_stale_device(identity);
         }
-        let Some(input) = map(device, kind, code, value) else {
+        let Some(mut input) = map(device, kind, code, value) else {
             return vec![];
         };
+        if let (CLICK_WHEEL, Some(Some(wheel))) = (device, &mut self.own_wheel) {
+            if let NormalizedInput::WheelClockwise(_) | NormalizedInput::WheelCounterClockwise(_) =
+                input
+            {
+                let clockwise = matches!(input, NormalizedInput::WheelClockwise(_));
+                input = match wheel.translate(
+                    clockwise,
+                    stamp_us.unwrap_or_else(|| {
+                        now.saturating_duration_since(self.epoch).as_micros() as u64
+                    }),
+                ) {
+                    Some(true) => NormalizedInput::WheelClockwise(1),
+                    Some(false) => NormalizedInput::WheelCounterClockwise(1),
+                    None => return vec![],
+                };
+            }
+        }
         if matches!(
             input,
             NormalizedInput::WheelClockwise(_) | NormalizedInput::WheelCounterClockwise(_)
