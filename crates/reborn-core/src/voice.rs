@@ -60,7 +60,7 @@ fn spell(text: &str, without_brackets: bool) -> String {
             flush(&mut word, &mut words);
             words.push("&".to_string());
         } else if c.is_alphanumeric() {
-            fold(c, &mut word);
+            fold_accent(c, &mut word);
         } else {
             flush(&mut word, &mut words);
         }
@@ -107,7 +107,7 @@ fn digit_word(c: char) -> &'static str {
 }
 
 /// "(Remastered)" and "[Live]" are not part of what a person says.
-fn drop_brackets(text: &str) -> String {
+pub(crate) fn drop_brackets(text: &str) -> String {
     let mut depth = 0u32;
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -122,7 +122,7 @@ fn drop_brackets(text: &str) -> String {
 }
 
 /// "5.05" and "1,000" are one number; the recognizer writes "505" that way.
-fn drop_digit_separators(text: &str) -> String {
+pub(crate) fn drop_digit_separators(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     for (i, &c) in chars.iter().enumerate() {
@@ -137,7 +137,7 @@ fn drop_digit_separators(text: &str) -> String {
 }
 
 /// Pushes `c` without its accent: "é" is "e", "ř" is "r", "ß" is "ss".
-fn fold(c: char, out: &mut String) {
+pub(crate) fn fold_accent(c: char, out: &mut String) {
     let plain = match c {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
         'ç' | 'ć' | 'č' | 'ĉ' | 'ċ' => "c",
