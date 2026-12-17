@@ -194,6 +194,32 @@ fn the_spelling_gives_the_language_away() {
         langs("Hello Sorry Soul Point"),
         [Lang::English, Lang::Czech]
     );
+    // Words tell what letters do not.
+    assert_eq!(
+        langs("La vie en rose"),
+        [Lang::French, Lang::English, Lang::Czech]
+    );
+    assert_eq!(
+        langs("Ne me quitte pas"),
+        [Lang::French, Lang::English, Lang::Czech]
+    );
+    assert_eq!(
+        langs("L'aventurier"),
+        [Lang::French, Lang::Italian, Lang::English, Lang::Czech]
+    );
+    assert_eq!(
+        langs("Désenchantée"),
+        [Lang::French, Lang::English, Lang::Czech]
+    );
+    assert_eq!(
+        langs("Hijo de la luna"),
+        [Lang::Spanish, Lang::English, Lang::Czech]
+    );
+    assert_eq!(
+        langs("Il cielo"),
+        [Lang::French, Lang::Italian, Lang::English, Lang::Czech]
+    );
+    assert_eq!(langs("Don't stop"), [Lang::English, Lang::Czech]);
     // Digits alone are read as Latin letters.
     assert_eq!(langs("505"), [Lang::English, Lang::Czech]);
     // Czech letters say Czech, even with a Polish-looking "cz".
