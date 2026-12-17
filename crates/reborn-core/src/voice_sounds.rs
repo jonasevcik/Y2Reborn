@@ -289,13 +289,84 @@ pub fn langs(text: &str) -> Vec<Lang> {
     }
     // A name of digits alone ("505", "1984") is read as Latin letters are.
     if text.chars().any(|c| c.is_alphanumeric() && !is_cyrillic(c)) {
-        if let Some(lang) = latin_hint(text) {
-            out.push(lang);
-        }
+        out.extend(latin_hints(text));
         out.push(Lang::English);
         out.push(Lang::Czech);
     }
-    out.dedup();
+    let mut seen = Vec::new();
+    out.retain(|l| {
+        let new = !seen.contains(l);
+        seen.push(*l);
+        new
+    });
+    out
+}
+
+/// Words names in one of the hinted languages often have, and the other languages seldom.
+const HINT_WORDS: &[(Lang, &[&str])] = &[
+    (
+        Lang::French,
+        &[
+            "le", "les", "des", "du", "je", "ne", "pas", "une", "qui", "avec", "pour", "sur",
+            "dans", "mon", "moi", "toi", "vous", "nous", "est", "et", "au", "aux", "vie", "amour",
+            "alors", "rien", "coeur", "il",
+        ],
+    ),
+    (
+        Lang::Spanish,
+        &[
+            "el", "los", "las", "del", "y", "por", "sin", "corazón", "amor", "luna", "noche",
+        ],
+    ),
+    (
+        Lang::Italian,
+        &[
+            "il", "gli", "della", "di", "che", "per", "amore", "cuore", "sole", "notte", "bella",
+        ],
+    ),
+    (
+        Lang::German,
+        &[
+            "der", "das", "und", "ich", "nicht", "nacht", "liebe", "mit", "auf", "ein", "eine",
+        ],
+    ),
+];
+
+/// French and Italian cut a vowel before another: "l'aventurier", "l'italiano".
+const ELISIONS: &[(Lang, &[&str])] = &[
+    (
+        Lang::French,
+        &["l", "d", "j", "qu", "n", "c", "m", "s", "t"],
+    ),
+    (Lang::Italian, &["l", "un", "dell", "nell", "sull"]),
+];
+
+/// The languages a name in Latin letters (lower case) gives away, at most two: by its letters
+/// first, then by its words.
+fn latin_hints(text: &str) -> Vec<Lang> {
+    let mut out: Vec<Lang> = latin_hint(text).into_iter().collect();
+    let mut add = |lang: Lang| {
+        if out.len() < 2 && !out.contains(&lang) {
+            out.push(lang);
+        }
+    };
+    let apostrophe = |c: char| c == '\'' || c == '\u{2019}';
+    for word in text.split(|c: char| !c.is_alphanumeric() && !apostrophe(c)) {
+        if let Some((cut, rest)) = word.split_once(apostrophe) {
+            if !rest.is_empty() {
+                for (lang, starts) in ELISIONS {
+                    if starts.contains(&cut) {
+                        add(*lang);
+                    }
+                }
+            }
+        }
+        for (lang, words) in HINT_WORDS {
+            if words.contains(&word) {
+                add(*lang);
+            }
+        }
+    }
     out
 }
 
@@ -320,8 +391,8 @@ fn latin_hint(text: &str) -> Option<Lang> {
     if has("ñ¿¡") || text.contains("ción") || text.contains("ll") && has("áéíóú") {
         return Some(Lang::Spanish);
     }
-    if has("çèêëîïâœûù") || part(&["eau", "aux", "eux"]) || part(&["ou", "oi"]) && has("é")
-    {
+    let french = part(&["eau", "aux", "eux", "ée"]) || part(&["ou", "oi"]) && has("é");
+    if has("çèêëîïâœûù") || french {
         return Some(Lang::French);
     }
     if part(&["gli", "zz", "cch", "ggi", "zione", "cci"]) {

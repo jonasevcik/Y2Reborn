@@ -12,8 +12,9 @@
 //! downloaded once when Voice Search is turned on, and the recognizer is loaded only while the
 //! setting is on.
 use crate::*;
-use reborn_core::voice::{Choice, Index, Outcome, Pick, Song};
+use reborn_core::voice::{Choice, Index, Outcome, Pick, Queue, Song};
 use reborn_core::voice_audio;
+use reborn_core::voice_sounds::Words;
 use reborn_platform::voice::{
     self as platform, Config, Download, DownloadSettings, Engine, MicError, Recorder, Reply,
     ANSWER_TIMEOUT, READY_TIMEOUT,
@@ -35,8 +36,6 @@ const MISSING_WAIT: Duration = Duration::from_secs(15);
 const BUSY_WAIT: Duration = Duration::from_millis(100);
 /// The library is indexed again at most this often.
 const REINDEX_EVERY: Duration = Duration::from_secs(60);
-/// Longest heard text shown in a notice.
-const SHOWN: usize = 36;
 
 enum Phase {
     Idle,
@@ -118,9 +117,9 @@ fn recording_path() -> PathBuf {
     std::env::temp_dir().join("reborn-voice.wav")
 }
 
-/// What a heard text leads to.
+/// What heard sounds lead to.
 pub(crate) enum Verdict {
-    Play(reborn_core::voice::Queue),
+    Play(Queue, Option<reborn_core::QueueOrigin>),
     Choose(Vec<Pick>),
     /// A notice to show.
     Notice(String),
@@ -130,7 +129,7 @@ pub(crate) enum Verdict {
 pub(crate) fn verdict(index: &Index, heard: &str, blind: bool) -> Verdict {
     match index.decide(heard, blind) {
         Outcome::Play(pick) => match index.queue(&pick) {
-            Some(queue) => Verdict::Play(queue),
+            Some(queue) => Verdict::Play(queue, origin_of(&pick)),
             None => Verdict::Notice(no_match(heard)),
         },
         Outcome::Choose(picks) => Verdict::Choose(picks),
@@ -138,18 +137,14 @@ pub(crate) fn verdict(index: &Index, heard: &str, blind: bool) -> Verdict {
     }
 }
 
+/// What to say when nothing matched. The sounds heard are not shown: they are written in the
+/// phonetic alphabet, not in words.
 fn no_match(heard: &str) -> String {
-    let heard = heard.trim();
-    if heard.chars().all(|c| !c.is_alphanumeric()) {
-        return "Nothing heard.".into();
-    }
-    let shown: String = heard.chars().take(SHOWN).collect();
-    let dots = if heard.chars().count() > SHOWN {
-        "..."
+    if reborn_core::voice_sounds::fold(heard).is_empty() {
+        "Nothing heard.".into()
     } else {
-        ""
-    };
-    format!("No match. \"{shown}{dots}\"")
+        "No match.".into()
+    }
 }
 
 impl Controller {
@@ -349,7 +344,7 @@ impl Runtime {
             .as_ref()
             .and_then(|index| index.queue(&pick));
         match queue {
-            Some(queue) => self.voice_play(queue, resume),
+            Some(queue) => self.voice_play(queue, origin_of(&pick), resume),
             None => self.voice_done_resuming("No match.", resume),
         }
     }
@@ -425,7 +420,7 @@ impl Runtime {
         let built = thread::Builder::new()
             .name("voice-index".into())
             .spawn(move || {
-                let _ = tx.send(Index::build(&songs));
+                let _ = tx.send(Index::build(&songs, &Words::english()));
             });
         if built.is_ok() {
             self.voice.building = Some(rx);
@@ -701,7 +696,7 @@ impl Runtime {
         let matching = Instant::now();
         let verdict = verdict(index, text, blind);
         let kind = match &verdict {
-            Verdict::Play(_) => "play",
+            Verdict::Play(..) => "play",
             Verdict::Choose(_) => "choose",
             Verdict::Notice(_) => "none",
         };
@@ -712,14 +707,15 @@ impl Runtime {
                 "match_ms": matching.elapsed().as_millis() as u64, "result": kind}),
         );
         match verdict {
-            Verdict::Play(queue) => self.voice_play(queue, resume),
+            Verdict::Play(queue, origin) => self.voice_play(queue, origin, resume),
             Verdict::Choose(picks) => self.voice_choose(picks, resume),
             Verdict::Notice(notice) => self.voice_done_resuming(&notice, resume),
         }
     }
 
-    /// Plays the artist's songs from the one heard, and shows Now Playing.
-    fn voice_play(&mut self, queue: reborn_core::voice::Queue, resume: bool) {
+    /// Plays the artist's songs from the one heard, or the album from its first, and shows Now
+    /// Playing.
+    fn voice_play(&mut self, queue: Queue, origin: Option<reborn_core::QueueOrigin>, resume: bool) {
         let positions: HashMap<i64, usize> = self
             .model
             .library
@@ -738,7 +734,7 @@ impl Runtime {
             return;
         };
         let source = queue.name.clone();
-        match self.play_members(index, members, ShuffleMode::Off, source, None) {
+        match self.play_members(index, members, ShuffleMode::Off, source, origin) {
             Ok(()) => {
                 let _ = self
                     .ui
@@ -773,7 +769,20 @@ impl Runtime {
     }
 }
 
-/// How the list shows a pick: a song by its title and artist, an artist by its name.
+/// Where a pick plays from, as Up Next and the way back remember it: an album as from its own
+/// page; a song or an artist from nowhere in particular.
+fn origin_of(pick: &Pick) -> Option<reborn_core::QueueOrigin> {
+    match pick {
+        Pick::Album { name, artist } => Some(reborn_core::QueueOrigin {
+            screen: Screen::Album,
+            filter: format!("album:{artist}\u{1f}{name}"),
+        }),
+        Pick::Song(_) | Pick::Artist(_) => None,
+    }
+}
+
+/// How the list shows a pick: a song by its title and artist, an album by its name and artist,
+/// an artist by its name.
 pub(crate) fn choice_of(tracks: &[Track], pick: &Pick) -> Choice {
     match pick {
         Pick::Song(id) => {
@@ -793,6 +802,27 @@ pub(crate) fn choice_of(tracks: &[Track], pick: &Pick) -> Choice {
             title: name.clone(),
             detail: "All songs".into(),
         },
+        Pick::Album { name, artist } => {
+            // The album artist as Albums shows it: its tag, else its first song's artist.
+            let shown = tracks
+                .iter()
+                .find(|t| t.album == *name && t.album_artist == *artist)
+                .map_or("", |t| {
+                    if t.album_artist.is_empty() {
+                        t.artists()[0]
+                    } else {
+                        &t.album_artist
+                    }
+                });
+            Choice {
+                title: name.clone(),
+                detail: if shown.is_empty() {
+                    "Album".into()
+                } else {
+                    format!("Album \u{b7} {shown}")
+                },
+            }
+        }
     }
 }
 
