@@ -364,7 +364,7 @@ impl Command {
             | Self::OpenSearch
             | Self::OpenSettings => "Opens that place from anywhere.",
             Self::VoiceSearch => {
-                "Hold it and say an artist and a song: it plays. Needs Voice Search turned on."
+                "Hold it and say an artist, album or song: it plays. Needs Voice Search turned on."
             }
             Self::RebornDefault => "The buttons as Reborn made them.",
         }

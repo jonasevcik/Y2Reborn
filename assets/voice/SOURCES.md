@@ -26,3 +26,29 @@ python3 tools/voice/make_words.py cmudict.dict assets/voice/english-words.gz
 | `english-words.gz` | 791,996 | `5651e9f9cf030749a8afe1fd9b996ab8201ae492ee897567d605e5c5cb402bb6` |
 
 Not used, because their licence (GPL-3.0) does not fit Reborn's MIT: espeak-ng, and the voice name code of Classy.
+
+## The speech model (downloaded, not built in)
+
+The player downloads the speech model when Voice Search is turned on for the first time
+(`crates/reborn-platform/src/voice/download.rs`). It is ZIPA small (CR-CTC, int8) by Zhu et al.,
+<https://github.com/lingjzhu/zipa>, CC BY 4.0. Its two files are unchanged from sherpa-onnx's package
+`sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12.tar.bz2` (release `asr-models`), which has no licence file
+and was replaced once under the same name. So the download is a separate archive, packed by `tools/voice/make_model.py`
+with `LICENSE-ZIPA.txt` beside the files as `LICENSE`. The packer fixes names, times and owners, so the same files
+give the same archive:
+
+```
+curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12.tar.bz2
+tar -xjf sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12.tar.bz2
+python3 tools/voice/make_model.py sherpa-onnx-zipa-small-crctc-multi-lang-int8-2026-02-12 zipa-small-int8.tar.bz2
+```
+
+| | Bytes | sha256 |
+| --- | --- | --- |
+| sherpa-onnx's package | 57,346,412 | `2f8bae9c638dc828231ccc49a806bc7684c5b3d0c1e40893266789ecd88b8e0a` |
+| `model.int8.onnx` | 70,677,867 | `d22fa851fccab37d19dd04f3adf40bbccd984cba66efffbe1d29c431ce24e61a` |
+| `tokens.txt` | 769 | `f8e042a0c9130532b22d03ec7cae2f75a23fbec70c450c31a8efb51787b2b8fe` |
+| `LICENSE` (`LICENSE-ZIPA.txt`) | 19,551 | `b1124de22b2947694b46b5a8ca186e9f6fb59644413fc6d417a1998c73117e98` |
+| `zipa-small-int8.tar.bz2` | 57,029,609 | `0f4c4f86ad2bf2d371ccfa9cf83c24320a2159b8b400d36e45ecf5db7e52a1e9` |
+
+The image does not carry the model, so `LICENSE-ZIPA.txt` is not among the image's licence files.

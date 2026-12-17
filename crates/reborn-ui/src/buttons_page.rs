@@ -612,7 +612,7 @@ impl Ui {
 fn main_hint(key: &str) -> Option<&'static str> {
     Some(match key {
         "customize:buttons:layouts" => "Reborn Default is always here to go back to.",
-        "btn_voice" => "Hold Play/Pause, say an artist and a song. Needs a one-time download.",
+        "btn_voice" => "Hold Play/Pause, say an artist, album or song. Needs a one-time download.",
         "btn_save" => "Checks the buttons, then asks you to keep them.",
         "btn_discard" => "Forget the changes not saved.",
         "btn_delete" => "Remove this layout and use Reborn Default.",

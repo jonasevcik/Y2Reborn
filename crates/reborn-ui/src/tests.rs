@@ -10291,8 +10291,8 @@ fn the_voice_search_switch_offers_the_recognizer_with_or_without_the_model() {
     let (title, body) = ui.modal_copy(&m);
     assert_eq!(title, "Download Voice Search?");
     assert!(body.contains("recognizer and a speech model"), "{body}");
-    assert!(body.contains("56 MB over Wi-Fi"), "{body}");
-    assert!(body.contains("70 MB on the player"), "{body}");
+    assert!(body.contains("83 MB over Wi-Fi"), "{body}");
+    assert!(body.contains("97 MB on the player"), "{body}");
     assert!(!ui.notice.contains("not in this image"), "{}", ui.notice);
     // The model is there, the recognizer is not: the question is about the recognizer alone, and
     // the switch does not go on by itself.

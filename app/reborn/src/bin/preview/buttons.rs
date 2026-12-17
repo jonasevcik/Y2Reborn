@@ -85,6 +85,7 @@ pub fn cases(at: fn(Screen, &str) -> AppModel) -> Vec<(&'static str, AppModel, S
                     detail: detail.into(),
                 };
                 m.voice.choices = vec![
+                    choice("Hollow Bones", "Album \u{b7} Alpha Foxes"),
                     choice("Hollow Bones", "Alpha Foxes"),
                     choice("Hollow Bones", "Delta Rain"),
                     choice("Alpha Foxes", "All songs"),
