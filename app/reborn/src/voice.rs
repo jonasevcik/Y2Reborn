@@ -208,9 +208,17 @@ impl Runtime {
     fn voice_model_tick(&mut self) {
         if !self.voice.model_checked {
             self.voice.model_checked = true;
-            self.voice_look_for_files();
-            // What a download left when the app stopped in the middle of it.
+            // What a download left when the app stopped in the middle of it, first: it may put
+            // the model back.
             platform::tidy_download(&DownloadSettings::real(false, false));
+            self.voice_look_for_files();
+            // Turned on with other files, such as the English version's, which this version
+            // leaves in place: off until its own are downloaded.
+            let voice = &self.model.voice;
+            if self.model.settings.voice_search && (!voice.model_present || voice.program_missing) {
+                self.voice_set(false);
+                self.ui.flash("Voice Search is off: it needs new files.");
+            }
         }
         let Some(download) = &self.voice.download else {
             return;
@@ -249,11 +257,12 @@ impl Runtime {
                         // The program may have come before the model failed.
                         self.voice_look_for_files();
                         self.model.voice.failed = true;
-                        self.ui.flash(if network {
-                            "Download failed. Is Wi-Fi on?"
-                        } else {
-                            "Download failed."
-                        });
+                        self.ui
+                            .flash(match reason.strip_prefix("not enough space: ") {
+                                Some(sizes) => format!("Not enough space: {sizes}."),
+                                None if network => "Download failed. Is Wi-Fi on?".into(),
+                                None => "Download failed.".into(),
+                            });
                     }
                 }
             }

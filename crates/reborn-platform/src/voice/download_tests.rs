@@ -2,6 +2,9 @@ use super::*;
 use std::sync::atomic::AtomicU64;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
+const MODEL: &str = "model-any";
+const STAGED: &str = "model-any.new";
+const OLD: &str = "model-any.old";
 
 fn folder() -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -19,12 +22,7 @@ fn model(folder: &Path, curl_body: &dyn Fn(&Path) -> String) -> Settings {
     let stock = folder.join("stock");
     let inside = stock.join("inside");
     fs::create_dir_all(&inside).unwrap();
-    let names = [
-        "encoder_model.ort",
-        "decoder_model_merged.ort",
-        "tokens.txt",
-        "LICENSE",
-    ];
+    let names = ["model.int8.onnx", "tokens.txt", "LICENSE"];
     for name in names {
         fs::write(inside.join(name), format!("content of {name}")).unwrap();
     }
@@ -54,6 +52,7 @@ fn model(folder: &Path, curl_body: &dyn Fn(&Path) -> String) -> Settings {
             .iter()
             .map(|n| (n.to_string(), sha256(&inside.join(n)).unwrap()))
             .collect(),
+        needed: 0,
     }
 }
 
@@ -102,7 +101,7 @@ fn wait(download: &Download) -> Result<(), String> {
 }
 
 fn old_model(settings: &Settings) -> PathBuf {
-    let dir = settings.folder.join("model");
+    let dir = settings.folder.join(MODEL);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("tokens.txt"), "the model before").unwrap();
     dir
@@ -115,7 +114,7 @@ fn the_model_is_checked_unpacked_and_put_in_place() {
     let download = Download::start(settings.clone()).unwrap();
     wait(&download).unwrap();
     assert_eq!(download.percent(), 100);
-    let dir = settings.folder.join("model");
+    let dir = settings.folder.join(MODEL);
     for (name, _) in &settings.files {
         assert_eq!(
             fs::read_to_string(dir.join(name)).unwrap(),
@@ -126,7 +125,7 @@ fn the_model_is_checked_unpacked_and_put_in_place() {
         !settings.folder.join("download").exists(),
         "scratch is gone"
     );
-    assert!(!settings.folder.join("model.new").exists());
+    assert!(!settings.folder.join(STAGED).exists());
 }
 
 #[test]
@@ -165,12 +164,12 @@ fn a_file_that_is_not_the_expected_one_is_refused() {
     settings.files[1].1 = "f".repeat(64);
     let dir = old_model(&settings);
     let err = wait(&Download::start(settings.clone()).unwrap()).unwrap_err();
-    assert!(err.contains("decoder_model_merged.ort"), "{err}");
+    assert!(err.contains("tokens.txt"), "{err}");
     assert_eq!(
         fs::read_to_string(dir.join("tokens.txt")).unwrap(),
         "the model before"
     );
-    assert!(!settings.folder.join("model.new").exists());
+    assert!(!settings.folder.join(STAGED).exists());
 }
 
 #[test]
@@ -210,23 +209,23 @@ fn what_a_stopped_download_left_is_tidied_and_an_interrupted_install_is_undone()
     let root = folder();
     let settings = model(&root, &copies);
     fs::create_dir_all(settings.folder.join("download")).unwrap();
-    fs::create_dir_all(settings.folder.join("model.new")).unwrap();
+    fs::create_dir_all(settings.folder.join(STAGED)).unwrap();
     // Stopped between the two renames: only the old model is left, under its other name.
-    let old = settings.folder.join("model.old");
+    let old = settings.folder.join(OLD);
     fs::create_dir_all(&old).unwrap();
     fs::write(old.join("tokens.txt"), "the model before").unwrap();
     tidy(&settings);
     assert!(!settings.folder.join("download").exists());
-    assert!(!settings.folder.join("model.new").exists());
+    assert!(!settings.folder.join(STAGED).exists());
     assert!(!old.exists());
     assert_eq!(
-        fs::read_to_string(settings.folder.join("model/tokens.txt")).unwrap(),
+        fs::read_to_string(settings.folder.join(MODEL).join("tokens.txt")).unwrap(),
         "the model before"
     );
     // A model that is there stays, whatever else is lying around.
     fs::create_dir_all(&old).unwrap();
     tidy(&settings);
-    assert!(settings.folder.join("model/tokens.txt").is_file() && !old.exists());
+    assert!(settings.folder.join(MODEL).join("tokens.txt").is_file() && !old.exists());
 }
 
 #[test]
@@ -237,7 +236,7 @@ fn the_program_comes_first_is_checked_and_made_executable() {
     let download = Download::start(settings.clone()).unwrap();
     wait(&download).unwrap();
     assert_eq!(download.percent(), 100);
-    let installed = settings.folder.join("y2-asr");
+    let installed = settings.folder.join(PROGRAM_FILE);
     assert_eq!(
         fs::read(&installed).unwrap(),
         fs::read(&program).unwrap(),
@@ -248,7 +247,7 @@ fn the_program_comes_first_is_checked_and_made_executable() {
         0o755
     );
     // And the model came after it.
-    assert!(settings.folder.join("model/tokens.txt").is_file());
+    assert!(settings.folder.join(MODEL).join("tokens.txt").is_file());
     assert!(!settings.folder.join("download").exists());
 }
 
@@ -261,7 +260,7 @@ fn only_the_program_is_fetched_when_the_model_is_there() {
     let download = Download::start(settings.clone()).unwrap();
     wait(&download).unwrap();
     assert_eq!(download.percent(), 100);
-    assert!(settings.folder.join("y2-asr").is_file());
+    assert!(settings.folder.join(PROGRAM_FILE).is_file());
     assert_eq!(
         fs::read_to_string(dir.join("tokens.txt")).unwrap(),
         "the model before"
@@ -275,8 +274,8 @@ fn a_program_that_is_not_the_expected_one_is_refused_and_nothing_follows() {
     settings.program.as_mut().unwrap().sha256 = "0".repeat(64);
     let err = wait(&Download::start(settings.clone()).unwrap()).unwrap_err();
     assert!(err.contains("not the recognizer"), "{err}");
-    assert!(!settings.folder.join("y2-asr").exists());
-    assert!(!settings.folder.join("model").exists(), "no model after it");
+    assert!(!settings.folder.join(PROGRAM_FILE).exists());
+    assert!(!settings.folder.join(MODEL).exists(), "no model after it");
     assert!(!settings.folder.join("download").exists());
 }
 
@@ -287,7 +286,7 @@ fn a_failed_model_leaves_the_program_in_place() {
     settings.archive_sha256 = "0".repeat(64);
     let err = wait(&Download::start(settings.clone()).unwrap()).unwrap_err();
     assert!(err.contains("not the model"), "{err}");
-    assert!(settings.folder.join("y2-asr").is_file());
+    assert!(settings.folder.join(PROGRAM_FILE).is_file());
 }
 
 #[test]
@@ -295,18 +294,18 @@ fn a_program_that_replaces_another_is_replaced_whole() {
     let root = folder();
     let (settings, program) = with_program(&root);
     fs::create_dir_all(&settings.folder).unwrap();
-    fs::write(settings.folder.join("y2-asr"), "the program before").unwrap();
+    fs::write(settings.folder.join(PROGRAM_FILE), "the program before").unwrap();
     // The download of a wrong file leaves the old one alone.
     let mut wrong = settings.clone();
     wrong.program.as_mut().unwrap().sha256 = "f".repeat(64);
     assert!(wait(&Download::start(wrong).unwrap()).is_err());
     assert_eq!(
-        fs::read_to_string(settings.folder.join("y2-asr")).unwrap(),
+        fs::read_to_string(settings.folder.join(PROGRAM_FILE)).unwrap(),
         "the program before"
     );
     wait(&Download::start(settings.clone()).unwrap()).unwrap();
     assert_eq!(
-        fs::read(settings.folder.join("y2-asr")).unwrap(),
+        fs::read(settings.folder.join(PROGRAM_FILE)).unwrap(),
         fs::read(&program).unwrap()
     );
 }
@@ -325,7 +324,7 @@ fn a_canceled_program_download_leaves_no_program() {
     thread::sleep(Duration::from_millis(400));
     download.cancel();
     assert_eq!(wait(&download).unwrap_err(), "canceled");
-    assert!(!settings.folder.join("y2-asr").exists());
+    assert!(!settings.folder.join(PROGRAM_FILE).exists());
     assert!(!settings.folder.join("download").exists());
 }
 
@@ -344,4 +343,50 @@ fn the_progress_is_shared_by_size_and_never_goes_back() {
         thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(download.percent(), 100);
+}
+
+#[test]
+fn a_full_partition_is_said_before_anything_is_fetched() {
+    let root = folder();
+    let mut settings = model(&root, &copies);
+    settings.needed = u64::MAX;
+    let err = wait(&Download::start(settings.clone()).unwrap()).unwrap_err();
+    assert!(err.starts_with("not enough space: "), "{err}");
+    assert!(err.ends_with(" MB needed"), "{err}");
+    assert!(!settings.folder.join(MODEL).exists());
+    assert!(!settings.folder.join("download").exists());
+    // Asked of the nearest folder there: the voice folder is not made yet.
+    settings.needed = 1;
+    assert_eq!(wait(&Download::start(settings).unwrap()), Ok(()));
+}
+
+#[test]
+fn the_real_download_asks_for_room_for_what_it_holds_at_once() {
+    let mb = |b: u64| b / 1_000_000;
+    // Program, archive and unpacked files, and the spare room.
+    assert_eq!(mb(Settings::real(true, true).needed), 169);
+    assert_eq!(mb(Settings::real(false, true).needed), 143);
+    assert_eq!(mb(Settings::real(true, false).needed), 42);
+}
+
+#[test]
+fn the_english_files_are_left_alone() {
+    let root = folder();
+    let settings = model(&root, &copies);
+    let english = settings.folder.join("model");
+    fs::create_dir_all(&english).unwrap();
+    fs::write(english.join("tokens.txt"), "English").unwrap();
+    fs::write(settings.folder.join("y2-asr"), "English recognizer").unwrap();
+    assert_eq!(wait(&Download::start(settings.clone()).unwrap()), Ok(()));
+    tidy(&settings);
+    assert_eq!(
+        fs::read_to_string(english.join("tokens.txt")).unwrap(),
+        "English"
+    );
+    assert!(settings.folder.join("y2-asr").is_file());
+    assert!(settings
+        .folder
+        .join(MODEL)
+        .join("model.int8.onnx")
+        .is_file());
 }

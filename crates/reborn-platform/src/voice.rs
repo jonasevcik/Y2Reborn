@@ -11,14 +11,14 @@ use std::path::{Path, PathBuf};
 
 /// Where the speech model and the downloaded recognizer program live.
 pub const FOLDER: &str = "/data/system/voice";
-/// The files of the model (Moonshine tiny, English).
-pub const MODEL_FILES: [&str; 3] = [
-    "encoder_model.ort",
-    "decoder_model_merged.ort",
-    "tokens.txt",
-];
-/// The recognizer program is looked for in this order.
-const PROGRAMS: [&str; 2] = ["/usr/bin/y2-asr", "/data/system/voice/y2-asr"];
+/// The model's folder in `FOLDER`. The English version of Voice Search keeps its model in `model`
+/// and its program as `y2-asr`: they are left alone, so both versions work on one player.
+pub const MODEL_DIR: &str = "model-any";
+/// The files of the model (ZIPA small, any language).
+pub const MODEL_FILES: [&str; 2] = ["model.int8.onnx", "tokens.txt"];
+/// The recognizer program is looked for in this order. Its name carries the build that loads this
+/// model: an older build would be started with a model it cannot read.
+const PROGRAMS: [&str; 2] = ["/usr/bin/y2-asr-2", "/data/system/voice/y2-asr-2"];
 
 /// The recognizer program, if it is installed.
 pub fn program() -> Option<PathBuf> {
@@ -27,7 +27,7 @@ pub fn program() -> Option<PathBuf> {
 
 /// The model folder when all its files are in it.
 pub fn model_folder() -> Option<PathBuf> {
-    let dir = Path::new(FOLDER).join("model");
+    let dir = Path::new(FOLDER).join(MODEL_DIR);
     MODEL_FILES
         .iter()
         .all(|f| dir.join(f).is_file())
