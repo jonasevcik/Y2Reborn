@@ -1,4 +1,4 @@
-//! The downloads of Voice Search. The image carries neither the speech model (44 MB) nor the
+//! The downloads of Voice Search. The image carries neither the speech model (71 MB) nor the
 //! recognizer program (26 MB): when Voice Search is turned on for the first time the player
 //! fetches what is missing over HTTPS with `curl`, program first. Everything is checked against the
 //! sha256 pinned here before it is put in place. The model is an archive: unpacked, every file
@@ -14,49 +14,53 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The sherpa-onnx release that holds the model (Apache-2.0 project, MIT model).
-const URL: &str = concat!(
-    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/",
-    "sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27.tar.bz2"
-);
-const ARCHIVE_SIZE: u64 = 29_858_559;
-const ARCHIVE_SHA256: &str = "9ec31b342d8fa3240c3b81b8f82e1cf7e3ac467c93ca5a999b741d5887164f8d";
+/// The model: ZIPA small (CC BY 4.0), its two files unchanged from sherpa-onnx's package with a
+/// licence beside them, packed by Reborn `tools/voice/make_model.py` (sherpa-onnx's package has
+/// no licence file, and it was replaced once under the same name). Published with the recognizer
+/// in the fork's release `y2-asr-2` (2026-12-17).
+const URL: &str =
+    "https://github.com/jonasevcik/Y2Linux/releases/download/y2-asr-2/zipa-small-int8.tar.bz2";
+const ARCHIVE_SIZE: u64 = 57_029_609;
+const ARCHIVE_SHA256: &str = "0f4c4f86ad2bf2d371ccfa9cf83c24320a2159b8b400d36e45ecf5db7e52a1e9";
 /// The folder in the archive.
-const INSIDE: &str = "sherpa-onnx-moonshine-tiny-en-quantized-2026-02-27";
+const INSIDE: &str = "zipa-small-int8";
 /// What is kept of the archive, with the sha256 of each file. The licence travels with the model.
-const FILES: [(&str, &str); 4] = [
+const FILES: [(&str, &str); 3] = [
     (
-        "encoder_model.ort",
-        "94e90a4654fc45cdfedb77c4c08e1739f48862998e58fada384b25118134f221",
-    ),
-    (
-        "decoder_model_merged.ort",
-        "cf524c4862d36e9e5ab032eddc73637efd822d70e868ac575cf1a46e1e4708a0",
+        "model.int8.onnx",
+        "d22fa851fccab37d19dd04f3adf40bbccd984cba66efffbe1d29c431ce24e61a",
     ),
     (
         "tokens.txt",
-        "2870d843e14c1e187bf1913a521562a63b53933814bd7f2145120468f494a049",
+        "f8e042a0c9130532b22d03ec7cae2f75a23fbec70c450c31a8efb51787b2b8fe",
     ),
     (
         "LICENSE",
-        "6148d7574a6554b7379b633cfd4c4fe5840c3f548d13bc83e00b52dc6fa00abd",
+        "b1124de22b2947694b46b5a8ca186e9f6fb59644413fc6d417a1998c73117e98",
     ),
 ];
+/// The unpacked files, in bytes.
+const MODEL_BYTES: u64 = 70_677_867 + 769 + 19_551;
 /// The recognizer program: one file, built from Y2Linux `tools/asr` (sherpa-onnx with ONNX Runtime,
-/// static). The build is not reproducible: the hash names the build that was tested on a player.
-const PROGRAM_URL: &str = "https://github.com/jonasevcik/Y2Linux/releases/download/y2-asr-1/y2-asr";
-const PROGRAM_SIZE: u64 = 26_226_244;
-const PROGRAM_SHA256: &str = "2a602531761b26417c9fb64266fe8724a1981b1f5d4f09f35decbdab47116678";
+/// static). The build is not reproducible: the hash names the build in the release, which ran
+/// under emulation (qemu) and has not run on a player yet (2026-12-17).
+const PROGRAM_URL: &str =
+    "https://github.com/jonasevcik/Y2Linux/releases/download/y2-asr-2/y2-asr-2";
+const PROGRAM_SIZE: u64 = 26_242_628;
+const PROGRAM_SHA256: &str = "1a1e0a0f1df5b944d8775175f69984036faf97f014f3ef88058e8263edc62dc5";
 /// Its name in the voice folder.
-const PROGRAM_FILE: &str = "y2-asr";
+const PROGRAM_FILE: &str = "y2-asr-2";
+/// Room kept free besides what a download holds at its fullest (the program, the archive and the
+/// unpacked files at once): the data partition also holds the library's records.
+const SPARE: u64 = 16_000_000;
 const CURL: &str = "/usr/bin/curl";
 /// Each download, and the unpacking, is stopped after this.
 const DOWNLOAD_LIMIT: Duration = Duration::from_secs(30 * 60);
 const UNPACK_LIMIT: Duration = Duration::from_secs(5 * 60);
 /// The download is this much of the progress; checking and unpacking take the rest.
 const DOWNLOAD_PERCENT: u64 = 90;
-/// With both to fetch, the program (26 of the 56 MB) is this much of the progress.
-const PROGRAM_SHARE: u64 = 45;
+/// With both to fetch, the program (26 of the 83 MB) is this much of the progress.
+const PROGRAM_SHARE: u64 = 31;
 
 /// The recognizer program to fetch.
 #[derive(Clone)]
@@ -81,6 +85,8 @@ pub struct Settings {
     pub archive_sha256: String,
     pub inside: String,
     pub files: Vec<(String, String)>,
+    /// Free bytes the download needs before it starts; 0 does not look.
+    pub needed: u64,
 }
 
 impl Settings {
@@ -103,8 +109,21 @@ impl Settings {
                 .iter()
                 .map(|&(n, h)| (n.to_owned(), h.to_owned()))
                 .collect(),
+            needed: if program { PROGRAM_SIZE } else { 0 }
+                + if model { ARCHIVE_SIZE + MODEL_BYTES } else { 0 }
+                + SPARE,
         }
     }
+}
+
+/// The model's folder, the one it is staged in, and the one it was before an install.
+fn model_dirs(folder: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    let name = super::MODEL_DIR;
+    (
+        folder.join(name),
+        folder.join(format!("{name}.new")),
+        folder.join(format!("{name}.old")),
+    )
 }
 
 /// A download in the background.
@@ -167,17 +186,14 @@ impl Drop for Download {
 /// What a download left in `folder` when the app stopped in the middle of it. Nothing is running
 /// then: call it before the first download.
 pub fn tidy(settings: &Settings) {
-    let (model, old) = (
-        settings.folder.join("model"),
-        settings.folder.join("model.old"),
-    );
+    let (model, staged, old) = model_dirs(&settings.folder);
     // Stopped between the two renames of an install: the model before comes back.
     if !model.exists() && old.exists() {
         let _ = fs::rename(&old, &model);
     }
-    for name in ["download", "model.new", "model.old"] {
-        let _ = fs::remove_dir_all(settings.folder.join(name));
-    }
+    let _ = fs::remove_dir_all(settings.folder.join("download"));
+    let _ = fs::remove_dir_all(staged);
+    let _ = fs::remove_dir_all(old);
 }
 
 struct Job {
@@ -195,7 +211,7 @@ impl Job {
 
     fn clean(&self) {
         let _ = fs::remove_dir_all(self.scratch());
-        let _ = fs::remove_dir_all(self.settings.folder.join("model.new"));
+        let _ = fs::remove_dir_all(model_dirs(&self.settings.folder).1);
     }
 
     /// `part` percent of the way through the stretch `window` of the whole progress.
@@ -212,6 +228,7 @@ impl Job {
 
     fn run(&self) -> Result<(), String> {
         let s = &self.settings;
+        self.room()?;
         let scratch = self.scratch();
         let _ = fs::remove_dir_all(&scratch);
         fs::create_dir_all(&scratch).map_err(|e| format!("no room for the download: {e}"))?;
@@ -225,6 +242,28 @@ impl Job {
         }
         if s.model {
             self.install_model(&scratch, model_start)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the data partition has room for the download at its fullest. Asked of the voice
+    /// folder, or of the nearest folder above it that is there yet.
+    fn room(&self) -> Result<(), String> {
+        let s = &self.settings;
+        if s.needed == 0 {
+            return Ok(());
+        }
+        let Some(there) = s.folder.ancestors().find(|p| p.is_dir()) else {
+            return Ok(());
+        };
+        let free = crate::native::free_bytes(there)?;
+        if free < s.needed {
+            let mb = |b: u64| b.div_ceil(1_000_000);
+            return Err(format!(
+                "not enough space: {} MB free, {} MB needed",
+                mb(free),
+                mb(s.needed)
+            ));
         }
         Ok(())
     }
@@ -273,7 +312,7 @@ impl Job {
         self.set(window, DOWNLOAD_PERCENT + 7);
         // The archive is not needed any more: room for the files.
         let _ = fs::remove_file(&archive);
-        let staged = s.folder.join("model.new");
+        let (model, staged, old) = model_dirs(&s.folder);
         let _ = fs::remove_dir_all(&staged);
         fs::create_dir_all(&staged).map_err(|e| e.to_string())?;
         for (name, hash) in &s.files {
@@ -296,8 +335,6 @@ impl Job {
         if let Ok(dir) = fs::File::open(&staged) {
             let _ = dir.sync_all();
         }
-        let model = s.folder.join("model");
-        let old = s.folder.join("model.old");
         let _ = fs::remove_dir_all(&old);
         let had = fs::rename(&model, &old).is_ok();
         if let Err(e) = fs::rename(&staged, &model) {

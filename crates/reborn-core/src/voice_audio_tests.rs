@@ -39,20 +39,27 @@ fn recording(quiet_before: f64, speech: f64, quiet_after: f64, level: f64) -> Ve
 fn speech_in_the_middle_is_cut_with_a_margin() {
     let r = recording(2.0, 1.5, 2.0, 500.0);
     let kept = prepare(r.clone()).expect("speech");
-    let expected = 1.5 + 0.8;
+    // The speech, its margins and the silence around them.
+    let expected = 1.5 + 0.8 + 0.8;
     let got = kept.len() as f64 / f64::from(SAMPLE_RATE);
     assert!(
         (got - expected).abs() < 0.1,
         "kept {got} s, wanted about {expected} s"
     );
     assert!(kept.len() < r.len());
+    let pad = seconds(0.4);
+    assert!(kept[..pad]
+        .iter()
+        .chain(&kept[kept.len() - pad..])
+        .all(|&s| s == 0));
+    assert!(kept[pad..pad + seconds(0.1)].iter().any(|&s| s != 0));
 }
 
 #[test]
 fn the_margin_stops_at_the_ends_of_the_recording() {
     let r = recording(0.1, 1.0, 0.1, 500.0);
     let kept = prepare(r.clone()).expect("speech");
-    assert_eq!(kept.len(), r.len());
+    assert_eq!(kept.len(), r.len() + 2 * seconds(0.4));
 }
 
 #[test]
@@ -85,7 +92,7 @@ fn a_loud_room_does_not_hide_the_voice() {
     r.extend(noise(seconds(1.5), 120.0, 0, &mut seed));
     let kept = prepare(r).expect("speech");
     let got = kept.len() as f64 / f64::from(SAMPLE_RATE);
-    assert!((got - 1.8).abs() < 0.15, "kept {got} s");
+    assert!((got - 2.6).abs() < 0.15, "kept {got} s");
 }
 
 #[test]

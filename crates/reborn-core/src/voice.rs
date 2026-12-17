@@ -410,8 +410,8 @@ pub struct Choice {
 /// What the downloads weigh, in whole MB, for the question before they start (the exact sizes are
 /// pinned in the platform crate): the recognizer program, and the speech model's archive and files.
 pub const PROGRAM_MB: u32 = 26;
-pub const MODEL_DOWNLOAD_MB: u32 = 30;
-pub const MODEL_DISK_MB: u32 = 44;
+pub const MODEL_DOWNLOAD_MB: u32 = 57;
+pub const MODEL_DISK_MB: u32 = 71;
 
 /// What Voice Search shows of itself, kept by the app, drawn by the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

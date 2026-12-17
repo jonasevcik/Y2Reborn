@@ -17,6 +17,9 @@ const MIN_THRESHOLD: f64 = 150.0;
 const RUN: usize = 3;
 /// Kept around the speech so a soft first or last word survives.
 const MARGIN: usize = (SAMPLE_RATE as usize) * 2 / 5;
+/// Silence put before and after the clip. The matcher's limits were measured on clips with this
+/// much silence around them (`tools/voice/hear.py`), so the player's clips get the same.
+const PAD: usize = (SAMPLE_RATE as usize) * 2 / 5;
 
 /// Takes the constant offset out.
 pub fn remove_offset(samples: &mut [i16]) {
@@ -64,11 +67,16 @@ pub fn speech_range(samples: &[i16]) -> Option<std::ops::Range<usize>> {
     Some(start..end)
 }
 
-/// The recording as it goes to the recognizer: offset removed, cut to the speech. None: no speech.
+/// The recording as it goes to the recognizer: offset removed, cut to the speech, silence around
+/// it. None: no speech.
 pub fn prepare(mut samples: Vec<i16>) -> Option<Vec<i16>> {
     remove_offset(&mut samples);
     let range = speech_range(&samples)?;
-    Some(samples[range].to_vec())
+    let mut clip = Vec::with_capacity(range.len() + 2 * PAD);
+    clip.resize(PAD, 0);
+    clip.extend_from_slice(&samples[range]);
+    clip.resize(clip.len() + PAD, 0);
+    Some(clip)
 }
 
 /// A WAV file (RIFF, PCM, 16 bit, mono) of `samples`.
