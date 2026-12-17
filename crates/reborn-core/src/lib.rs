@@ -28,6 +28,7 @@ mod sleep;
 pub mod sort;
 pub mod voice;
 pub mod voice_audio;
+pub mod voice_sounds;
 pub mod whats_new;
 mod zones;
 pub use names::{joined_names, split_artists, split_genres};
