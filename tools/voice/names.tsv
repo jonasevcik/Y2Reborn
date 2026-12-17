@@ -1,0 +1,220 @@
+# Public names for measuring Voice Search (tools/voice/hear.py). Columns: language, kind, artist, title or album.
+# artist: said alone. song: said as "artist title" and as "title". album: said as "album" and "artist album"; two
+# songs of it are in the library. decoy: in the library, never said.
+cs	artist	Karel Gott
+cs	artist	Lucie Bílá
+cs	artist	Jaromír Nohavica
+cs	artist	Čechomor
+cs	artist	Kryštof
+cs	artist	Chinaski
+cs	artist	Divokej Bill
+cs	artist	Mňága a Žďorp
+cs	artist	Marta Kubišová
+cs	artist	Tomáš Klus
+cs	artist	Hana Zagorová
+cs	artist	Michal David
+cs	artist	Tři sestry
+cs	artist	Ivan Mládek
+cs	artist	Waldemar Matuška
+cs	song	Karel Gott	Lady Carneval
+cs	song	Olympic	Jasná zpráva
+cs	song	Marta Kubišová	Modlitba pro Martu
+cs	song	Kabát	Pohoda
+cs	song	Lucie	Medvídek
+cs	song	Jaromír Nohavica	Těšínská
+cs	song	Divokej Bill	Čmelák
+cs	song	Mňága a Žďorp	Hodinový hotel
+cs	song	Ivan Mládek	Jožin z bažin
+cs	song	Waldemar Matuška	Slavíci z Madridu
+cs	song	Hana Zagorová	Duhová víla
+cs	song	Michal David	Céčka sbírej
+cs	album	Olympic	Želva
+cs	album	Kabát	Colorado
+cs	album	Čechomor	Proměny
+cs	album	Jaromír Nohavica	Darmoděj
+cs	decoy	Karel Gott	Být stále mlád
+cs	decoy	Karel Gott	Včelka Mája
+cs	decoy	Olympic	Dej mi víc své lásky
+cs	decoy	Kabát	Žízeň
+cs	decoy	Lucie	Amerika
+cs	decoy	Jaromír Nohavica	Sarajevo
+cs	decoy	Chinaski	Dlouhej kouř
+cs	decoy	Kryštof	Obchodník s deštěm
+cs	decoy	Tomáš Klus	Do nebe
+cs	decoy	Tři sestry	Zelená
+cs	decoy	Čechomor	Mezi horami
+en	artist	Arctic Monkeys
+en	artist	Coldplay
+en	artist	Queen
+en	artist	Pink Floyd
+en	artist	The Beatles
+en	artist	Radiohead
+en	artist	Muse
+en	artist	U2
+en	artist	Adele
+en	artist	Metallica
+en	artist	Nirvana
+en	artist	Red Hot Chili Peppers
+en	artist	Billie Eilish
+en	artist	Imagine Dragons
+en	artist	Depeche Mode
+en	song	Queen	Bohemian Rhapsody
+en	song	Pink Floyd	Wish You Were Here
+en	song	Arctic Monkeys	505
+en	song	Coldplay	Yellow
+en	song	Nirvana	Smells Like Teen Spirit
+en	song	Radiohead	Creep
+en	song	Muse	Uprising
+en	song	Adele	Hello
+en	song	Metallica	Nothing Else Matters
+en	song	Eminem	Lose Yourself
+en	song	Linkin Park	In the End
+en	song	Billie Eilish	Bad Guy
+en	song	Imagine Dragons	Believer
+en	song	Depeche Mode	Enjoy the Silence
+en	song	The Killers	Mr. Brightside
+en	song	Red Hot Chili Peppers	Californication
+en	song	Ed Sheeran	Shape of You
+en	song	Toto	Africa
+en	album	The Beatles	Abbey Road
+en	album	Pink Floyd	The Dark Side of the Moon
+en	album	Radiohead	OK Computer
+en	album	Nirvana	Nevermind
+en	album	Michael Jackson	Thriller
+en	album	Daft Punk	Random Access Memories
+en	decoy	Queen	Don't Stop Me Now
+en	decoy	Queen	We Will Rock You
+en	decoy	Coldplay	Fix You
+en	decoy	Coldplay	Viva la Vida
+en	decoy	Arctic Monkeys	Do I Wanna Know?
+en	decoy	Pink Floyd	Another Brick in the Wall
+en	decoy	Radiohead	Karma Police
+en	decoy	Muse	Hysteria
+en	decoy	U2	With or Without You
+en	decoy	U2	One
+en	decoy	Adele	Rolling in the Deep
+en	decoy	Metallica	Enter Sandman
+en	decoy	Nirvana	Come as You Are
+en	decoy	Eminem	Without Me
+en	decoy	Linkin Park	Numb
+en	decoy	Billie Eilish	Ocean Eyes
+en	decoy	Depeche Mode	Personal Jesus
+en	decoy	The Killers	Somebody Told Me
+en	decoy	Ed Sheeran	Perfect
+en	decoy	Toto	Hold the Line
+en	decoy	The Beatles	Let It Be
+en	decoy	The Beatles	Yesterday
+en	decoy	Michael Jackson	Billie Jean
+en	decoy	Daft Punk	Get Lucky
+sk	artist	Elán
+sk	artist	Richard Müller
+sk	artist	Miroslav Žbirka
+sk	artist	Kristína
+sk	artist	Zuzana Smatanová
+sk	artist	Horkýže Slíže
+sk	song	Elán	Láska moja
+sk	song	Miroslav Žbirka	Atlantída
+sk	song	Kristína	Pri káve
+sk	song	Richard Müller	Nahý
+sk	song	Desmod	Zhorí všetko, čo mám
+sk	decoy	Elán	Kaskadér
+sk	decoy	Miroslav Žbirka	Biely kvet
+pl	artist	Budka Suflera
+pl	artist	Lady Pank
+pl	artist	Myslovitz
+pl	artist	Dawid Podsiadło
+pl	artist	Maanam
+pl	artist	Czesław Niemen
+pl	song	Myslovitz	Długość dźwięku samotności
+pl	song	Lady Pank	Mniej niż zero
+pl	song	Maanam	Kocham cię, kochanie moje
+pl	song	Czesław Niemen	Dziwny jest ten świat
+pl	song	Perfect	Autobiografia
+pl	song	Dawid Podsiadło	Małomiasteczkowy
+pl	decoy	Lady Pank	Zawsze tam, gdzie ty
+pl	decoy	Maanam	Cykady na Cykladach
+de	artist	Rammstein
+de	artist	Die Ärzte
+de	artist	Die Toten Hosen
+de	artist	Kraftwerk
+de	artist	Herbert Grönemeyer
+de	artist	Nena
+de	song	Nena	99 Luftballons
+de	song	Rammstein	Du hast
+de	song	Herbert Grönemeyer	Männer
+de	song	Helene Fischer	Atemlos durch die Nacht
+de	song	Die Toten Hosen	Tage wie diese
+de	song	Kraftwerk	Autobahn
+de	song	Falco	Rock Me Amadeus
+de	song	Die Ärzte	Schrei nach Liebe
+de	decoy	Rammstein	Sonne
+de	decoy	Kraftwerk	Das Model
+es	artist	Mecano
+es	artist	Shakira
+es	artist	Rosalía
+es	artist	Héroes del Silencio
+es	artist	Alejandro Sanz
+es	artist	Maná
+es	song	Mecano	Hijo de la luna
+es	song	Luis Fonsi	Despacito
+es	song	Héroes del Silencio	Entre dos tierras
+es	song	Maná	Rayando el sol
+es	song	Alejandro Sanz	Corazón partío
+es	song	Juanes	La camisa negra
+es	song	Rosalía	Malamente
+es	decoy	Shakira	Hips Don't Lie
+es	decoy	Mecano	Me cuesta tanto olvidarte
+fr	artist	Édith Piaf
+fr	artist	Stromae
+fr	artist	Indochine
+fr	artist	Charles Aznavour
+fr	artist	Serge Gainsbourg
+fr	artist	Zaz
+fr	song	Édith Piaf	La vie en rose
+fr	song	Stromae	Alors on danse
+fr	song	Indochine	L'aventurier
+fr	song	Zaz	Je veux
+fr	song	Jacques Brel	Ne me quitte pas
+fr	song	Charles Aznavour	La bohème
+fr	song	Mylène Farmer	Désenchantée
+fr	decoy	Édith Piaf	Non, je ne regrette rien
+fr	decoy	Stromae	Papaoutai
+it	artist	Eros Ramazzotti
+it	artist	Laura Pausini
+it	artist	Adriano Celentano
+it	artist	Måneskin
+it	artist	Zucchero
+it	artist	Lucio Battisti
+it	song	Toto Cutugno	L'italiano
+it	song	Måneskin	Zitti e buoni
+it	song	Laura Pausini	La solitudine
+it	song	Adriano Celentano	Azzurro
+it	song	Zucchero	Senza una donna
+it	song	Gianna Nannini	Bello e impossibile
+it	song	Lucio Battisti	Emozioni
+it	decoy	Eros Ramazzotti	Se bastasse una canzone
+it	decoy	Måneskin	Beggin'
+ru	artist	Кино
+ru	artist	ДДТ
+ru	artist	Алла Пугачёва
+ru	artist	Земфира
+ru	artist	Сплин
+ru	artist	Аквариум
+ru	song	Кино	Группа крови
+ru	song	Кино	Звезда по имени Солнце
+ru	song	ДДТ	Что такое осень
+ru	song	Алла Пугачёва	Миллион алых роз
+ru	song	Сплин	Выхода нет
+ru	song	Наутилус Помпилиус	Прогулки по воде
+ru	song	Мумий Тролль	Утекай
+ru	decoy	Кино	Кукушка
+ru	decoy	Аквариум	Город золотой
+uk	artist	Океан Ельзи
+uk	artist	Бумбокс
+uk	artist	Джамала
+uk	artist	Скрябін
+uk	song	Океан Ельзи	Обійми
+uk	song	Бумбокс	Хоробрі серця
+uk	song	Скрябін	Старі фотографії
+uk	song	Kalush	Stefania
+uk	decoy	Океан Ельзи	Без бою

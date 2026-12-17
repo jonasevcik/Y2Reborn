@@ -1,0 +1,42 @@
+# Ordinary talk that must never start music (tools/voice/hear.py). Columns: language, sentence. Not here: what is a
+# name in names.tsv ("Hello", "Never mind"), which plays it, as it should.
+cs	Kolik je hodin?
+cs	Jaké bude zítra počasí?
+cs	Zavolej mámě.
+cs	Kde mám klíče?
+cs	Dneska jsem strašně unavený.
+cs	Pojď sem, prosím tě.
+cs	To je dobrý nápad.
+cs	Nevím, co si dám k večeři.
+cs	Zítra jedu do Brna.
+cs	Ještě chvilku počkej.
+cs	Ahoj, jak se máš?
+cs	Kup cestou rohlíky.
+cs	Už jsme skoro doma.
+cs	Vypni to.
+cs	No jo, no.
+cs	Hmm, počkej, něco tam bylo.
+cs	Děkuju moc.
+cs	Ne.
+cs	Pusť něco.
+cs	Já nevím.
+en	What time is it?
+en	How are you doing today?
+en	Turn off the lights.
+en	Where did I leave my keys?
+en	I need to buy some milk.
+en	Can you call me back later?
+en	It's going to rain tomorrow.
+en	Let's go for a walk.
+en	I'm really tired.
+en	Thank you very much.
+en	Hold on a second.
+en	That sounds like a good idea.
+en	I'll be right back.
+en	Okay.
+en	Stop.
+en	Play something.
+en	What was that?
+en	Excuse me?
+en	No, not that one.
+en	Um, I don't know.
