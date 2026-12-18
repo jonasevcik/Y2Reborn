@@ -8,6 +8,7 @@
 //! leading zero, digit by digit. English says three digits one by one ("five oh five") and a year
 //! in two halves.
 use super::Lang;
+use std::iter::once;
 
 /// `digits` in words of `lang`, separated by spaces.
 pub(super) fn spoken(lang: Lang, digits: &str) -> String {
@@ -102,6 +103,11 @@ fn tens_then_ones(
         words.push(ones[(r % 10) as usize]);
     }
     words
+}
+
+/// A word said alone, as "tausend" for a thousand.
+fn one_word(word: &'static str) -> Vec<&'static str> {
+    vec![word]
 }
 
 // ---- English
@@ -213,17 +219,17 @@ const CS_TENS: [&str; 10] = [
     "osmdesát",
     "devadesát",
 ];
-const CS_HUNDREDS: [&[&str]; 10] = [
-    &[],
-    &["sto"],
-    &["dvě", "stě"],
-    &["tři", "sta"],
-    &["čtyři", "sta"],
-    &["pět", "set"],
-    &["šest", "set"],
-    &["sedm", "set"],
-    &["osm", "set"],
-    &["devět", "set"],
+const CS_HUNDREDS: [&str; 10] = [
+    "",
+    "sto",
+    "dvě stě",
+    "tři sta",
+    "čtyři sta",
+    "pět set",
+    "šest set",
+    "sedm set",
+    "osm set",
+    "devět set",
 ];
 
 fn czech(n: u32) -> Vec<&'static str> {
@@ -235,7 +241,7 @@ fn czech(n: u32) -> Vec<&'static str> {
             2..=4 => vec![CS_ONES[t as usize], "tisíce"],
             _ => vec![CS_ONES[t as usize], "tisíc"],
         },
-        |h| CS_HUNDREDS[h as usize].to_vec(),
+        |h| CS_HUNDREDS[h as usize].split_whitespace().collect(),
         |r| tens_then_ones(r, &CS_ONES, &CS_TENS),
     )
 }
@@ -429,11 +435,11 @@ fn german(n: u32) -> Vec<&'static str> {
         n,
         DE_ONES[0],
         |t| match t {
-            1 => vec!["tausend"],
+            1 => one_word("tausend"),
             _ => vec![de_in_front(t), "tausend"],
         },
         |h| match h {
-            1 => vec!["hundert"],
+            1 => one_word("hundert"),
             _ => vec![de_in_front(h), "hundert"],
         },
         de_below_100,
@@ -505,12 +511,12 @@ fn spanish(n: u32) -> Vec<&'static str> {
         n,
         ES_ONES[0],
         |t| match t {
-            1 => vec!["mil"],
+            1 => one_word("mil"),
             _ => vec![ES_ONES[t as usize], "mil"],
         },
         // A hundred alone is "cien", with more after it "ciento".
         |h| match h {
-            1 if n.is_multiple_of(100) => vec!["cien"],
+            1 if n.is_multiple_of(100) => one_word("cien"),
             _ => vec![ES_HUNDREDS[h as usize]],
         },
         |r| {
@@ -564,7 +570,7 @@ fn fr_below_100(r: u32) -> Vec<&'static str> {
             }
         }
         71 => vec!["soixante", "et", "onze"],
-        70..=79 => [vec!["soixante"], fr_below_20(r - 60)].concat(),
+        70..=79 => once("soixante").chain(fr_below_20(r - 60)).collect(),
         80 => vec!["quatre", "vingts"],
         _ => [vec!["quatre", "vingt"], fr_below_20(r - 80)].concat(),
     }
@@ -575,11 +581,11 @@ fn french(n: u32) -> Vec<&'static str> {
         n,
         FR_ONES[0],
         |t| match t {
-            1 => vec!["mille"],
+            1 => one_word("mille"),
             _ => vec![FR_ONES[t as usize], "mille"],
         },
         |h| match h {
-            1 => vec!["cent"],
+            1 => one_word("cent"),
             _ => vec![FR_ONES[h as usize], "cent"],
         },
         fr_below_100,
