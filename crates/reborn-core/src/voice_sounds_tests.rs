@@ -431,6 +431,7 @@ fn numbers_are_read_as_they_are_said() {
         "one two three four five six"
     );
     assert_eq!(spoken(Lang::Czech, "505"), "pět set pět");
+    assert_eq!(spoken(Lang::Czech, "200"), "dvě stě");
     assert_eq!(spoken(Lang::Czech, "2024"), "dva tisíce dvacet čtyři");
     assert_eq!(spoken(Lang::Czech, "1000"), "tisíc");
     assert_eq!(spoken(Lang::Czech, "0"), "nula");
@@ -466,6 +467,8 @@ fn every_language_says_numbers_in_its_own_words() {
         "neunzehn hundert vier und achtzig"
     );
     assert_eq!(spoken(Lang::German, "2006"), "zwei tausend sechs");
+    assert_eq!(spoken(Lang::German, "1000"), "tausend");
+    assert_eq!(spoken(Lang::German, "100"), "hundert");
     assert_eq!(
         spoken(Lang::German, "4630"),
         "vier tausend sechs hundert dreißig"
@@ -485,6 +488,7 @@ fn every_language_says_numbers_in_its_own_words() {
     assert_eq!(spoken(Lang::French, "17"), "dix sept");
     assert_eq!(spoken(Lang::French, "21"), "vingt et un");
     assert_eq!(spoken(Lang::French, "71"), "soixante et onze");
+    assert_eq!(spoken(Lang::French, "100"), "cent");
     assert_eq!(spoken(Lang::French, "75"), "soixante quinze");
     assert_eq!(spoken(Lang::French, "80"), "quatre vingts");
     assert_eq!(spoken(Lang::French, "99"), "quatre vingt dix neuf");
