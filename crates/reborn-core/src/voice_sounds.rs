@@ -346,9 +346,9 @@ pub fn langs_with(text: &str, artist: Option<Lang>) -> Vec<Lang> {
     out
 }
 
-/// Words names in one of the hinted languages often have, and the other languages seldom. The
-/// months too, which names with numbers often have ("4 marzo 1943"); those English writes the
-/// same ("april", "november") are left out.
+/// Words names in one of the hinted languages often have, and the other languages seldom (not
+/// French "je" and "ne", which Czech has too). The months too, which names with numbers often
+/// have ("4 marzo 1943"); those English writes the same ("april", "november") are left out.
 const HINT_WORDS: &[(Lang, &[&str])] = &[
     (
         Lang::French,
@@ -357,8 +357,6 @@ const HINT_WORDS: &[(Lang, &[&str])] = &[
             "les",
             "des",
             "du",
-            "je",
-            "ne",
             "pas",
             "une",
             "qui",
@@ -504,10 +502,17 @@ const ELISIONS: &[(Lang, &[&str])] = &[
     (Lang::Italian, &["l", "un", "dell", "nell", "sull"]),
 ];
 
+/// Letters Czech and Slovak write and the other hinted languages do not.
+const CZECH_LETTERS: &str = "ěřůčšžýňťď";
+
 /// The languages a name in Latin letters (lower case) gives away, at most two: by its letters
-/// first, then by its words.
+/// first, then by its words. A name with Czech letters gives away no other language by its words
+/// ("V nebi je trůn" is not French).
 fn latin_hints(text: &str) -> Vec<Lang> {
     let mut out: Vec<Lang> = latin_hint(text).into_iter().collect();
+    if text.chars().any(|c| CZECH_LETTERS.contains(c)) {
+        return out;
+    }
     let mut add = |lang: Lang| {
         if out.len() < 2 && !out.contains(&lang) {
             out.push(lang);
@@ -534,34 +539,61 @@ fn latin_hints(text: &str) -> Vec<Lang> {
 }
 
 /// The language a name in Latin letters (lower case) gives away by its letters, if any. Czech
-/// needs no hint: it is read anyway. Letters and pairs that English uses too ("ll", "ou", "oi")
-/// are not a hint on their own.
+/// needs no hint: it is read anyway, and its letters rule the others out ("schůzka" is not
+/// German). Letters and pairs that English or Czech use too ("ll", "ou" with "é") are not a hint
+/// on their own.
 fn latin_hint(text: &str) -> Option<Lang> {
     let has = |set: &str| text.chars().any(|c| set.contains(c));
     let part = |parts: &[&str]| parts.iter().any(|p| text.contains(p));
-    if has("ěřů") {
-        return None;
-    }
     if has("ľĺŕô") || has("ä") && has("čšžýáíéťďň") {
         return Some(Lang::Slovak);
+    }
+    if has(CZECH_LETTERS) {
+        return None;
     }
     if has("ßöüä") || part(&["sch", "tz", "pf"]) {
         return Some(Lang::German);
     }
-    if has("ąęłńśźżć") || part(&["sz", "cz", "rz", "wsk", "ów"]) {
+    // Polish writes no "á", "é", "í" or "ú": "brzké ráno" is Czech.
+    let polish = has("ąęłńśźżć") || part(&["sz", "cz", "rz", "wsk", "ów"]);
+    if polish && !has("áéíú") {
         return Some(Lang::Polish);
     }
     if has("ñ¿¡") || text.contains("ción") || text.contains("ll") && has("áéíóú") {
         return Some(Lang::Spanish);
     }
-    let french = part(&["eau", "aux", "eux", "ée"]) || part(&["ou", "oi"]) && has("é");
-    if has("çèêëîïâœûù") || french {
+    if has("çèêëîïâœûù") || part(&["eau", "aux", "eux", "ée"]) {
         return Some(Lang::French);
     }
-    if part(&["gli", "zz", "cch", "ggi", "zione", "cci"]) {
+    if italian_pairs(text) {
         return Some(Lang::Italian);
     }
     None
+}
+
+/// Letter pairs Italian writes where English seldom does: "gli" at the end of a word or before
+/// "a" or "o" ("figli", "famiglia", not "ugliest"); "zz", "cci" and "ggi" before a vowel
+/// ("pizza", "faccia", "maggio", not "jazz", "accident", "Maggie"), "ggi" at the end ("oggi");
+/// "cch" and "zione".
+fn italian_pairs(text: &str) -> bool {
+    text.split(|c: char| !c.is_alphanumeric()).any(|w| {
+        let before = |pair: &str, next: &str| {
+            w.match_indices(pair).any(|(i, _)| {
+                w[i + pair.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| next.contains(c))
+            })
+        };
+        w.ends_with("gli")
+            || w.ends_with("ggi")
+            || before("gli", "ao")
+            || before("zz", "aeiou")
+            || before("cci", "aeou")
+            || before("ggi", "aou")
+            || w.contains("cch")
+            || w.contains("zione")
+    })
 }
 
 /// A name as it is read: lower case, the parts in brackets and from "feat." on cut ("Song (Live)",
