@@ -9,8 +9,12 @@
 //! as `e`; `w` and `v` swap; a voiced consonant at the end of a word is often voiceless.
 //!
 //! The spelling rules are written from Epitran's tables (MIT, `assets/voice/SOURCES.md`); English
-//! words come from CMUdict (`Words`), with rules for the words it lacks.
-use std::collections::HashMap;
+//! words come from CMUdict (`Words`), with rules for the words it lacks. Numbers are said in the
+//! words of each language (`numbers`).
+//!
+//! A name's spelling often does not tell its language ("1984", "Intro"); the other names of its
+//! artist usually do (`language_of`), and the name is then read in that language too.
+use std::collections::{HashMap, HashSet};
 
 mod numbers;
 mod rules;
@@ -188,7 +192,7 @@ fn arpabet(phone: &str) -> &'static str {
 /// Reads names. Keeps what it read: a library repeats its artists, albums and words.
 pub struct Reader<'w> {
     words: &'w Words,
-    names: HashMap<String, Vec<Reading>>,
+    names: HashMap<(String, Option<Lang>), Vec<Reading>>,
     said: HashMap<(Lang, String), String>,
 }
 
@@ -204,13 +208,20 @@ impl<'w> Reader<'w> {
     /// The ways `name` is said, most likely first, at most `MAX_READINGS`, none the same. Empty
     /// for a name with nothing to read (only punctuation, or a script without rules).
     pub fn readings(&mut self, name: &str) -> Vec<Reading> {
-        if let Some(known) = self.names.get(name) {
+        self.readings_as(name, None)
+    }
+
+    /// `readings`, with `artist` the language of the artist's names (`language_of`) when they
+    /// give one away: the name is read in it too.
+    pub fn readings_as(&mut self, name: &str, artist: Option<Lang>) -> Vec<Reading> {
+        let key = (name.to_owned(), artist);
+        if let Some(known) = self.names.get(&key) {
             return known.clone();
         }
         let text = clean(name);
         let tokens = tokens(&text);
         let mut out: Vec<Reading> = Vec::new();
-        for lang in langs(&text) {
+        for lang in langs_with(&text, artist) {
             let ipa: String = tokens.iter().map(|t| self.say(lang, t)).collect();
             let sounds = fold(&ipa);
             if !sounds.is_empty() && out.iter().all(|r| r.sounds != sounds) {
@@ -220,7 +231,7 @@ impl<'w> Reader<'w> {
                 break;
             }
         }
-        self.names.insert(name.to_owned(), out.clone());
+        self.names.insert(key, out.clone());
         out
     }
 
@@ -236,7 +247,10 @@ impl<'w> Reader<'w> {
             let spoken = numbers::spoken(lang, token);
             spoken
                 .split(' ')
-                .map(|w| self.word(numbers::lang_of(lang), w))
+                .map(|w| match numbers::said(lang, w) {
+                    Some(ipa) => ipa.to_owned(),
+                    None => self.word(lang, w),
+                })
                 .collect()
         } else {
             self.word(lang, token)
@@ -274,22 +288,52 @@ fn is_cyrillic(c: char) -> bool {
     ('\u{400}'..='\u{4ff}').contains(&c)
 }
 
+/// A letter of the Latin script (not the apostrophe `ʼ` that Ukrainian writes inside a word).
+fn is_latin(c: char) -> bool {
+    c.is_alphabetic() && !is_cyrillic(c) && c != 'ʼ'
+}
+
+/// Letters only Ukrainian of the two Cyrillic languages has.
+fn has_ukrainian(text: &str) -> bool {
+    text.chars().any(|c| matches!(c, 'і' | 'ї' | 'є' | 'ґ'))
+}
+
 /// The languages a name is read in, most likely first. Every name in Latin letters is read in
 /// English and as written (the Czech rules, which also suit names tagged without accents); one
 /// more language when the spelling gives it away.
 pub fn langs(text: &str) -> Vec<Lang> {
+    langs_with(text, None)
+}
+
+/// `langs`, with `artist` the language of the artist's names, if they give one away. A name in
+/// Latin letters is read in it after the languages of its own spelling; a name in Cyrillic is
+/// Ukrainian when its artist is; a name of digits alone ("1984") is said in the artist's
+/// language, before English and Czech.
+pub fn langs_with(text: &str, artist: Option<Lang>) -> Vec<Lang> {
+    let cyrillic = text.chars().any(is_cyrillic);
+    let latin = text.chars().any(is_latin);
+    let digits = text.chars().any(|c| c.is_ascii_digit());
     let mut out = Vec::new();
-    if text.chars().any(is_cyrillic) {
-        let ukrainian = text.chars().any(|c| matches!(c, 'і' | 'ї' | 'є' | 'ґ'));
+    if cyrillic {
+        let ukrainian = has_ukrainian(text) || artist == Some(Lang::Ukrainian);
         out.push(if ukrainian {
             Lang::Ukrainian
         } else {
             Lang::Russian
         });
     }
-    // A name of digits alone ("505", "1984") is read as Latin letters are.
-    if text.chars().any(|c| c.is_alphanumeric() && !is_cyrillic(c)) {
-        out.extend(latin_hints(text));
+    if latin {
+        let mut hints = latin_hints(text);
+        if let Some(lang) = artist.filter(|l| !l.cyrillic()) {
+            if hints.len() < 2 && !hints.contains(&lang) {
+                hints.push(lang);
+            }
+        }
+        out.extend(hints);
+        out.push(Lang::English);
+        out.push(Lang::Czech);
+    } else if digits && !cyrillic {
+        out.extend(artist);
         out.push(Lang::English);
         out.push(Lang::Czech);
     }
@@ -302,35 +346,154 @@ pub fn langs(text: &str) -> Vec<Lang> {
     out
 }
 
-/// Words names in one of the hinted languages often have, and the other languages seldom.
+/// Words names in one of the hinted languages often have, and the other languages seldom. The
+/// months too, which names with numbers often have ("4 marzo 1943"); those English writes the
+/// same ("april", "november") are left out.
 const HINT_WORDS: &[(Lang, &[&str])] = &[
     (
         Lang::French,
         &[
-            "le", "les", "des", "du", "je", "ne", "pas", "une", "qui", "avec", "pour", "sur",
-            "dans", "mon", "moi", "toi", "vous", "nous", "est", "et", "au", "aux", "vie", "amour",
-            "alors", "rien", "coeur", "il",
+            "le",
+            "les",
+            "des",
+            "du",
+            "je",
+            "ne",
+            "pas",
+            "une",
+            "qui",
+            "avec",
+            "pour",
+            "sur",
+            "dans",
+            "mon",
+            "moi",
+            "toi",
+            "vous",
+            "nous",
+            "est",
+            "et",
+            "au",
+            "aux",
+            "vie",
+            "amour",
+            "alors",
+            "rien",
+            "coeur",
+            "il",
+            "janvier",
+            "février",
+            "juin",
+            "juillet",
+            "août",
+            "septembre",
+            "octobre",
+            "novembre",
+            "décembre",
         ],
     ),
     (
         Lang::Spanish,
         &[
-            "el", "los", "las", "del", "y", "por", "sin", "corazón", "amor", "luna", "noche",
+            "el",
+            "los",
+            "las",
+            "del",
+            "y",
+            "por",
+            "sin",
+            "corazón",
+            "amor",
+            "luna",
+            "noche",
+            "enero",
+            "febrero",
+            "marzo",
+            "abril",
+            "mayo",
+            "junio",
+            "julio",
+            "agosto",
+            "septiembre",
+            "octubre",
+            "noviembre",
+            "diciembre",
         ],
     ),
     (
         Lang::Italian,
         &[
-            "il", "gli", "della", "di", "che", "per", "amore", "cuore", "sole", "notte", "bella",
+            "il",
+            "gli",
+            "della",
+            "di",
+            "che",
+            "per",
+            "amore",
+            "cuore",
+            "sole",
+            "notte",
+            "bella",
+            "gennaio",
+            "febbraio",
+            "marzo",
+            "aprile",
+            "maggio",
+            "giugno",
+            "luglio",
+            "agosto",
+            "settembre",
+            "ottobre",
+            "novembre",
+            "dicembre",
         ],
     ),
     (
         Lang::German,
         &[
             "der", "das", "und", "ich", "nicht", "nacht", "liebe", "mit", "auf", "ein", "eine",
+            "ist", "von", "wir", "wie", "noch", "januar", "februar", "juni", "juli", "oktober",
+            "dezember",
         ],
     ),
 ];
+
+/// The language an artist's names give away together: the artist's own, its songs' titles and
+/// its albums' names (or an album's name and its songs' titles). It is the language the most of
+/// them hint at, if at least one name in five does; None when two languages are hinted equally
+/// often. A name in Latin letters hints by its letters or words (`latin_hints`); every name in
+/// Cyrillic hints Russian, or Ukrainian when one in five of them has its letters. English and
+/// Czech are never the answer: every name is read in them anyway.
+pub fn language_of<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<Lang> {
+    let texts: HashSet<String> = names
+        .into_iter()
+        .map(clean)
+        .filter(|t| !t.is_empty())
+        .collect();
+    let mut counts: HashMap<Lang, usize> = HashMap::new();
+    let cyrillic = texts.iter().filter(|t| t.chars().any(is_cyrillic)).count();
+    let ukrainian = texts.iter().filter(|t| has_ukrainian(t)).count();
+    if cyrillic > 0 {
+        let lang = if ukrainian > 0 && ukrainian * 5 >= cyrillic {
+            Lang::Ukrainian
+        } else {
+            Lang::Russian
+        };
+        counts.insert(lang, cyrillic);
+    }
+    for text in &texts {
+        if text.chars().any(is_latin) {
+            for lang in latin_hints(text) {
+                *counts.entry(lang).or_default() += 1;
+            }
+        }
+    }
+    let best = counts.values().copied().max()?;
+    let mut leaders = counts.iter().filter(|&(_, &n)| n == best);
+    let (&lang, _) = leaders.next()?;
+    let alone = leaders.next().is_none();
+    (alone && best * 5 >= texts.len()).then_some(lang)
+}
 
 /// French and Italian cut a vowel before another: "l'aventurier", "l'italiano".
 const ELISIONS: &[(Lang, &[&str])] = &[
@@ -420,13 +583,17 @@ pub(crate) fn clean(name: &str) -> String {
 }
 
 /// The words of a name: letters and digits, every number on its own, "&" a word; apostrophes are
-/// dropped ("don't" is "dont").
+/// dropped ("don't" is "dont"), but kept as `ʼ` in a Cyrillic word, where the letter after one is
+/// said with a "j" before it (Ukrainian "пʼять", "pjatʲ").
 fn tokens(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word = String::new();
     let mut digits = String::new();
     for c in text.chars() {
-        if c == '\'' || c == '\u{2019}' {
+        if matches!(c, '\'' | '\u{2019}' | 'ʼ') {
+            if word.chars().last().is_some_and(is_cyrillic) {
+                word.push('ʼ');
+            }
             continue;
         }
         if c.is_ascii_digit() {

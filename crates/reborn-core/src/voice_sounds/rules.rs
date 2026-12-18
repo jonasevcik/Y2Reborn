@@ -25,7 +25,8 @@ enum When {
     NotVowel,
     /// Between two vowels (French "s" in "rose").
     Between,
-    /// At the start or after a vowel or a hard or soft sign (Cyrillic "я" as "ja").
+    /// At the start or after a vowel, a hard or soft sign or an apostrophe (Cyrillic "я" as
+    /// "ja").
     Iotated,
     /// Before one consonant and a final e (English "time", "rose").
     MagicE,
@@ -557,7 +558,7 @@ fn applies(chars: &[char], at: usize, rule: &Ready) -> bool {
         Vowel => is(VOWELS, next),
         NotVowel => !is(VOWELS, next),
         Between => is(VOWELS, before) && is(VOWELS, next),
-        Iotated => before.is_none_or(|c| VOWELS.contains(*c) || matches!(c, 'ь' | 'ъ')),
+        Iotated => before.is_none_or(|c| VOWELS.contains(*c) || matches!(c, 'ь' | 'ъ' | 'ʼ')),
         MagicE => {
             let consonant = chars
                 .get(end)
