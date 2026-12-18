@@ -17,7 +17,9 @@ use std::collections::{HashMap, HashSet};
 /// A pair below this does not count at all.
 const MIN_SCORE: u32 = 55;
 
-/// When a hit plays or is listed.
+/// When a hit plays or is listed. The scores below are what a hit needs when `long` codes or more
+/// were heard; a shorter run of sounds needs `per_code` more for each code it lacks, up to `rise`
+/// more: the shorter it is, the more names sound like it by chance.
 #[derive(Clone, Copy, Debug)]
 struct Limits {
     /// A hit at or above this may be offered in a list.
@@ -27,6 +29,12 @@ struct Limits {
     /// A hit at or above this plays at once, when no other hit comes within `margin`.
     play: u32,
     margin: u32,
+    long: usize,
+    per_code: u32,
+    /// The most a list asks more of a short run of sounds.
+    rise: u32,
+    /// The most a play asks more of it: a short name heard right plays.
+    sure_rise: u32,
     /// A list shows only what comes within this of its best row: a short name ("Intro") is
     /// found inside many long ones, and those are not what was meant.
     list_margin: u32,
@@ -34,18 +42,37 @@ struct Limits {
     shortest: usize,
 }
 
-/// Set on what the speech model heard for public names and ordinary talk spoken by computer
-/// voices (`voice_heard_tests.rs`): no wrong song and no talk plays there.
-/// 2026-12-17: wrong plays start below 72 with a margin of 10, or with a margin of 4 at any
-/// level; these keep a step away from both.
+/// Set on what the speech model heard for public names, ordinary talk and words that are no name,
+/// spoken by computer voices, among 3000 songs (`voice_heard_tests.rs`): no wrong song and no talk
+/// plays there, and talk seldom brings up a list.
+/// 2026-12-18: a flat 62 to list and 74 to play, set among 250 songs, brought up a list for most
+/// talk among 3000 and played some of it. Among 3000 songs talk scores up to 85 when 10 codes or
+/// fewer are heard, 75 up to 16 and 68 beyond (83, 70 and 66 in the test's made-up library); a name
+/// heard right scores 85 to 95 at any length. Lists from 66 rather than 68: in a real library 7
+/// more of 165 names are found, and 3 of 204 words that are no name bring up a list. There, wrong
+/// songs played from plays of 72 (a short run of sounds then needs 86) or a margin of 2; these
+/// keep a step away.
 const LIMITS: Limits = Limits {
-    choose: 62,
+    choose: 66,
     blind: 76,
     play: 74,
-    margin: 12,
+    margin: 6,
+    long: 20,
+    per_code: 2,
+    rise: 18,
+    sure_rise: 14,
     list_margin: 20,
     shortest: 4,
 };
+
+impl Limits {
+    /// What a hit needs, `base` for a long run of sounds, when `heard` codes were heard; `rise` is
+    /// the most a short one asks more.
+    fn need(&self, base: u32, rise: u32, heard: usize) -> u32 {
+        let short = u32::try_from(self.long.saturating_sub(heard)).unwrap_or(u32::MAX);
+        base.saturating_add(short.saturating_mul(self.per_code).min(rise))
+    }
+}
 
 /// Rows a list offers.
 pub const MAX_CHOICES: usize = 5;
@@ -509,8 +536,10 @@ impl Index {
         let Some(best) = hits.first() else {
             return Outcome::NoMatch;
         };
+        let choose = limits.need(limits.choose, limits.rise, heard);
+        let sure_base = if blind { limits.blind } else { limits.play };
         let sure = heard >= limits.shortest
-            && best.score >= if blind { limits.blind } else { limits.play };
+            && best.score >= limits.need(sure_base, limits.sure_rise, heard);
         let close: Vec<&Hit> = hits
             .iter()
             .take_while(|h| h.score + limits.margin > best.score)
@@ -549,12 +578,14 @@ impl Index {
                 };
             }
         }
-        if blind || best.score < limits.choose {
+        if blind || best.score < choose {
             return Outcome::NoMatch;
         }
         let mut choices: Vec<Pick> = Vec::new();
-        let floor = limits
-            .choose
+        // A rival within `margin` kept the best from playing: the list shows it beside the best,
+        // though it is short of what the length asks.
+        let floor = choose
+            .min(best.score.saturating_sub(limits.margin.saturating_sub(1)))
             .max(best.score.saturating_sub(limits.list_margin));
         for h in hits.iter().take_while(|h| h.score >= floor) {
             for pick in self.picks(h) {

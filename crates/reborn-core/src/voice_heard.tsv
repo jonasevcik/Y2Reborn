@@ -549,6 +549,16 @@ cs	Zuzana	talk		Děkuju moc.	jɪkuunɛkadɔvɑjmotsɨ
 cs	Zuzana	talk		Ne.	nɛ
 cs	Zuzana	talk		Pusť něco.	puskinʲɛtsɔ
 cs	Zuzana	talk		Já nevím.	janɛvim
+cs	Zuzana	talk		Lednička.	pladnitʃka
+cs	Zuzana	talk		Víkend.	wiːkɛnt
+cs	Zuzana	talk		Deštník.	deʃtnik
+cs	Zuzana	talk		Svačina.	svatʃina
+cs	Zuzana	talk		Tramvaj.	tramvajk
+cs	Zuzana	talk		Motýl.	motil
+cs	Zuzana	talk		Rukavice.	rukavittsɛ
+cs	Zuzana	talk		Kávovar.	kaavovar
+cs	Zuzana	talk		Dobrou noc.	dobroounɔts
+cs	Zuzana	talk		Mám hlad.	mɑmhlɑt
 en	Daniel	talk		What time is it?	wəttaɪmɪzɪt
 en	Samantha	talk		What time is it?	wəttaɪmɪzɪt
 en	Zuzana	talk		What time is it?	bhɑttɑjmeset
@@ -609,3 +619,73 @@ en	Zuzana	talk		No, not that one.	noʊnɑtdætɔʊnɛ
 en	Daniel	talk		Um, I don't know.	eɪɛmaɪdɑntinoʊ
 en	Samantha	talk		Um, I don't know.	əmaɪdɑntinoʊ
 en	Zuzana	talk		Um, I don't know.	umidɔmptknɔf
+en	Daniel	talk		Potato salad.	phəʊteɪthoʊzsæl̴oʊd
+en	Samantha	talk		Potato salad.	pfəteɪtoʊzæl̴əd
+en	Zuzana	talk		Potato salad.	potatosalat
+en	Daniel	talk		Refrigerator.	ɹɪfɹɪdʒə˞eɪtə˞
+en	Samantha	talk		Refrigerator.	ɹeɪfɹɪdʒə˞eɪtɜ˞
+en	Zuzana	talk		Refrigerator.	refrigeratore
+en	Daniel	talk		Weekend.	wikɛnd
+en	Samantha	talk		Weekend.	wikænd
+en	Zuzana	talk		Weekend.	vɛɪkɛnt
+en	Daniel	talk		Toothbrush.	tsuθbrajɑʃ
+en	Samantha	talk		Toothbrush.	tuθbɹəʃ
+en	Zuzana	talk		Toothbrush.	toawdnaxbrus
+en	Daniel	talk		Umbrella.	hæmbrɛlə
+en	Samantha	talk		Umbrella.	əmbɹɛlə
+en	Zuzana	talk		Umbrella.	unbɾɛlə
+en	Daniel	talk		Butterfly.	bəteɪflaɪ
+en	Samantha	talk		Butterfly.	əbɑʊtə˞flaɪt
+en	Zuzana	talk		Butterfly.	buterfle
+en	Daniel	talk		Breakfast.	bɹɛeɪkfə˞st
+en	Samantha	talk		Breakfast.	bɹægfəst
+en	Zuzana	talk		Breakfast.	breɑkfast
+en	Daniel	talk		Gloves.	bluvsz
+en	Samantha	talk		Gloves.	gl̴əvz
+en	Zuzana	talk		Gloves.	glovɛs
+en	Daniel	talk		Turn up the volume.	tɜ˞nəpðəvɑl̴jum
+en	Samantha	talk		Turn up the volume.	tɜ˞nəpðəvɑl̴jum
+en	Zuzana	talk		Turn up the volume.	turnupitdivɔlumɛ
+en	Daniel	talk		See you tomorrow.	sijutumɑɹoʊ
+en	Samantha	talk		See you tomorrow.	sijutumɑɹoʊ
+en	Zuzana	talk		See you tomorrow.	ɛsɛɛluːtomorof
+de	Anna	talk		Kartoffelsalat	kɑɾtɔffəlzaɪlɑːt
+de	Eddy	talk		Kartoffelsalat	ðəkɑɹəthɔʊfɪlɪzɑəl̴aʊvʒd
+de	Anna	talk		Kühlschrank	kyːlʃʁɑŋk
+de	Eddy	talk		Kühlschrank	kyjylʃhɑːgyk
+de	Anna	talk		Wochenende	vɔxeːnɛndə
+de	Eddy	talk		Wochenende	vɔxənɛndə
+de	Anna	talk		Entschuldigung	ɛntʃʊldigʊŋ
+de	Eddy	talk		Entschuldigung	əndʃoʊjudeɪdomu
+de	Anna	talk		Butterbrot	bɔthaːbrot
+de	Eddy	talk		Butterbrot	bətaɪbɔd
+de	Anna	talk		Bahnhof	bænhof
+de	Eddy	talk		Bahnhof	banhoʊf
+de	Anna	talk		Regenschirm	ɾeːgɛnʃɪɾmn
+de	Eddy	talk		Regenschirm	kɾejːjgənʃejæm
+de	Anna	talk		Feierabend	faɪːəɾaːbənt
+de	Eddy	talk		Feierabend	faɪɹæbənd
+de	Anna	talk		Schmetterling	ʃnɪtɐlɪŋ
+de	Eddy	talk		Schmetterling	ʃynɛjtɑleŋi
+de	Anna	talk		Staubsauger	ʃtaʊtzaogɐ
+de	Eddy	talk		Staubsauger	ʃtɑwkzɑwdɑ
+de	Anna	talk		Brötchen	bryːtxən
+de	Eddy	talk		Brötchen	petʃən
+de	Anna	talk		Kaffeemaschine	kaːfemaːʃiːne
+de	Eddy	talk		Kaffeemaschine	kafeːmaʃiːnə
+de	Anna	talk		Wie spät ist es?	viːʃpɛːtɪstʔeːs
+de	Eddy	talk		Wie spät ist es?	viːʃpɛːtɪstʔeːs
+de	Anna	talk		Ich habe Hunger.	eʃhaːbehuŋæ
+de	Eddy	talk		Ich habe Hunger.	ɪçhaːbəhʊŋɐ
+de	Anna	talk		Wo ist mein Handy?	vɔuɪstmaɪnhɛndy
+de	Eddy	talk		Wo ist mein Handy?	vɔuɪstmaɪnhandiː
+de	Anna	talk		Mach das Licht aus.	maxtdaslɪçtaʊs
+de	Eddy	talk		Mach das Licht aus.	mafdasəzeʃthaʊs
+de	Anna	talk		Bis morgen.	bɪsmɔʁgən
+de	Eddy	talk		Bis morgen.	ðɪsmɔɹgən
+de	Anna	talk		Gute Nacht.	guːteːnaxt
+de	Eddy	talk		Gute Nacht.	buːtenaxty
+de	Anna	talk		Ich komme gleich.	ɪçkɔmməglaɪç
+de	Eddy	talk		Ich komme gleich.	ɪçkɔmməglaɪç
+de	Anna	talk		Hast du die Katze gefüttert?	hastduːdiːkatsəgəfʏtɛɾt
+de	Eddy	talk		Hast du die Katze gefüttert?	hastduːdiːkatsəgəfɾʏltəɾt
