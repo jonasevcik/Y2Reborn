@@ -232,6 +232,32 @@ fn the_spelling_gives_the_language_away() {
         [Lang::Russian, Lang::English, Lang::Czech]
     );
     assert!(langs("!!!").is_empty());
+    // Czech words and letters, and English words, give away no other language.
+    assert_eq!(langs("Je to tak"), [Lang::English, Lang::Czech]);
+    assert_eq!(langs("V nebi je trůn"), [Lang::English, Lang::Czech]);
+    assert_eq!(langs("Bílou cestou malé"), [Lang::English, Lang::Czech]);
+    assert_eq!(langs("Schůzka"), [Lang::English, Lang::Czech]);
+    assert_eq!(langs("Brzké ráno"), [Lang::English, Lang::Czech]);
+    for name in [
+        "The ugliest part",
+        "All that jazz",
+        "Accident",
+        "Maggie May",
+        "English",
+    ] {
+        assert_eq!(langs(name), [Lang::English, Lang::Czech], "{name}");
+    }
+    for name in [
+        "Figli",
+        "La famiglia",
+        "Pizza",
+        "Faccia",
+        "Maggio",
+        "Oggi",
+        "Occhi",
+    ] {
+        assert_eq!(langs(name)[0], Lang::Italian, "{name}");
+    }
     // Digits beside Cyrillic are said in Russian or Ukrainian, not in English or Czech.
     assert_eq!(langs("5 минут"), [Lang::Russian]);
 }
@@ -292,6 +318,16 @@ fn the_artist_tells_the_language_of_names_that_do_not() {
     );
     assert_eq!(language_of(["Mañana", "Ça va"]), None);
     assert_eq!(language_of(["Karel Gott", "Lady Carneval"]), None);
+    assert_eq!(
+        language_of([
+            "Kapela",
+            "Je to tak",
+            "Ne a ne",
+            "Je pozdě",
+            "Bílou cestou malé"
+        ]),
+        None
+    );
     assert_eq!(
         language_of(["Джамала", "1944", "Пісня"]),
         Some(Lang::Ukrainian)
