@@ -738,7 +738,14 @@ impl Runtime {
             return;
         };
         let source = queue.name.clone();
-        match self.play_members(index, members, ShuffleMode::Off, source, None) {
+        // An answer arrives in Voice Search's own tick, not as an Effect: the start goes through
+        // `with_model_action` as every other one does, so that the main loop polls it to its end,
+        // which hands the decoder its song. Without it the output opened and the song stayed at
+        // "Starting".
+        let played = self.with_model_action(|runtime| {
+            runtime.play_members(index, members, ShuffleMode::Off, source, None)
+        });
+        match played {
             Ok(()) => {
                 let _ = self
                     .ui
@@ -827,9 +834,11 @@ impl Runtime {
         self.voice_resume(resume);
     }
 
+    /// The music paused for Voice Search plays again. A pause that let its output go starts the
+    /// song anew: as `voice_play`, through `with_model_action`.
     fn voice_resume(&mut self, resume: bool) {
         if resume && self.model.playback != PlaybackState::Playing {
-            if let Err(e) = self.toggle() {
+            if let Err(e) = self.with_model_action(Self::toggle) {
                 self.fail("voice", e);
             }
         }
