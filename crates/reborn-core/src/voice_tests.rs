@@ -227,7 +227,8 @@ fn brackets_and_guests_in_the_library_are_not_needed() {
 #[test]
 fn an_artist_alone_plays_all_their_songs_from_the_first() {
     let index = library();
-    let pick = plays(&index.decide("ælfəfɑksɪz", false));
+    // The weak vowel of "Foxes" as the model writes it, and as the word list has it: an ə.
+    let pick = plays(&index.decide("ælfəfɑksəz", false));
     assert_eq!(pick, Pick::Artist("Alpha Foxes".into()));
     assert_eq!(
         index.queue(&pick).map(|q| (q.songs, q.from)),
@@ -402,18 +403,18 @@ fn the_screen_off_plays_only_a_sure_hit() {
         plays(&index.decide("ælfəfɑksɪzfaɪvoʊfaɪv", true)),
         Pick::Song(1)
     );
-    // "Delta Rain": close, but not sure. With a screen the list shows it, without it nothing
-    // plays.
-    let heard = "dɛltəɹeɪn";
+    // "Alpha Foxes Moonlight": close, but not sure. With a screen the list shows it, without it
+    // nothing plays.
+    let heard = "ælfəfɑksəzmunlaɪt";
     let o = index.decide(heard, false);
     let Outcome::Choose(list) = o else {
         panic!("expected Choose, got {o:?}")
     };
-    assert!(list.contains(&Pick::Song(7)), "{list:?}");
+    assert!(list.contains(&Pick::Song(2)), "{list:?}");
     assert_eq!(index.decide(heard, true), Outcome::NoMatch);
-    // "Alpha Moonlight": sure enough to play while the screen shows what plays, not unseen.
-    let heard = "ælfəmunlaɪt";
-    assert_eq!(index.decide(heard, false), Outcome::Play(Pick::Song(2)));
+    // "Rolling Thunder Delta": sure enough to play while the screen shows what plays, not unseen.
+    let heard = "ɹoʊlɪŋθʌndɚdɛltə";
+    assert_eq!(index.decide(heard, false), Outcome::Play(Pick::Song(6)));
     assert_eq!(index.decide(heard, true), Outcome::NoMatch);
 }
 
