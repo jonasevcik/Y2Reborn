@@ -370,20 +370,22 @@ fn the_real_download_asks_for_room_for_what_it_holds_at_once() {
 }
 
 #[test]
-fn the_english_files_are_left_alone() {
+fn the_english_versions_files_are_deleted_and_this_model_stays() {
     let root = folder();
     let settings = model(&root, &copies);
-    let english = settings.folder.join("model");
-    fs::create_dir_all(&english).unwrap();
-    fs::write(english.join("tokens.txt"), "English").unwrap();
-    fs::write(settings.folder.join("y2-asr"), "English recognizer").unwrap();
     assert_eq!(wait(&Download::start(settings.clone()).unwrap()), Ok(()));
+    for dir in ["model", "model.new", "model.old"] {
+        let english = settings.folder.join(dir);
+        fs::create_dir_all(&english).unwrap();
+        fs::write(english.join("tokens.txt"), "English").unwrap();
+    }
+    fs::write(settings.folder.join("y2-asr"), "English recognizer").unwrap();
+    fs::write(settings.folder.join("y2-asr-2"), "this recognizer").unwrap();
     tidy(&settings);
-    assert_eq!(
-        fs::read_to_string(english.join("tokens.txt")).unwrap(),
-        "English"
-    );
-    assert!(settings.folder.join("y2-asr").is_file());
+    for name in ["model", "model.new", "model.old", "y2-asr"] {
+        assert!(!settings.folder.join(name).exists(), "{name} is gone");
+    }
+    assert!(settings.folder.join("y2-asr-2").is_file());
     assert!(settings
         .folder
         .join(MODEL)
