@@ -1,5 +1,6 @@
-# Ordinary talk that must never start music (tools/voice/hear.py). Columns: language, sentence. Not here: what is a
-# name in names.tsv ("Hello", "Never mind"), which plays it, as it should.
+# Ordinary talk and words that are no name: they must never start music or bring up a list (tools/voice/hear.py).
+# Columns: language, sentence. Not here: what is a name in names.tsv ("Hello", "Never mind"), which plays it, as it
+# should.
 cs	Kolik je hodin?
 cs	Jaké bude zítra počasí?
 cs	Zavolej mámě.
@@ -20,6 +21,16 @@ cs	Děkuju moc.
 cs	Ne.
 cs	Pusť něco.
 cs	Já nevím.
+cs	Lednička.
+cs	Víkend.
+cs	Deštník.
+cs	Svačina.
+cs	Tramvaj.
+cs	Motýl.
+cs	Rukavice.
+cs	Kávovar.
+cs	Dobrou noc.
+cs	Mám hlad.
 en	What time is it?
 en	How are you doing today?
 en	Turn off the lights.
@@ -40,3 +51,33 @@ en	What was that?
 en	Excuse me?
 en	No, not that one.
 en	Um, I don't know.
+en	Potato salad.
+en	Refrigerator.
+en	Weekend.
+en	Toothbrush.
+en	Umbrella.
+en	Butterfly.
+en	Breakfast.
+en	Gloves.
+en	Turn up the volume.
+en	See you tomorrow.
+de	Kartoffelsalat
+de	Kühlschrank
+de	Wochenende
+de	Entschuldigung
+de	Butterbrot
+de	Bahnhof
+de	Regenschirm
+de	Feierabend
+de	Schmetterling
+de	Staubsauger
+de	Brötchen
+de	Kaffeemaschine
+de	Wie spät ist es?
+de	Ich habe Hunger.
+de	Wo ist mein Handy?
+de	Mach das Licht aus.
+de	Bis morgen.
+de	Gute Nacht.
+de	Ich komme gleich.
+de	Hast du die Katze gefüttert?
