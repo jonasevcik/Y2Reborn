@@ -26,7 +26,8 @@ use std::sync::mpsc::{channel, Receiver};
 /// An engine that stayed up this long before it died was not failing at once.
 const STABLE: Duration = Duration::from_secs(600);
 const START_DELAY: Duration = Duration::from_secs(20);
-/// Threads of the recognizer: measured on the player, 4 recognize a phrase in about 1.2 s.
+/// Threads of the recognizer: on the player, 4 recognize a phrase in 1.9 s (median of 31, the
+/// slowest 3.0 s; 2026-12-17).
 const THREADS: u32 = 4;
 /// A microphone that is busy (the radio is still letting go of it) is tried again for this long.
 const BUSY_RETRY: Duration = Duration::from_millis(1500);
@@ -209,11 +210,11 @@ impl Runtime {
         if !self.voice.model_checked {
             self.voice.model_checked = true;
             // What a download left when the app stopped in the middle of it, first: it may put
-            // the model back.
+            // the model back. The English version's files go too.
             platform::tidy_download(&DownloadSettings::real(false, false));
             self.voice_look_for_files();
-            // Turned on with other files, such as the English version's, which this version
-            // leaves in place: off until its own are downloaded.
+            // Turned on without this version's files, as the English version left it: off until
+            // they are downloaded.
             let voice = &self.model.voice;
             if self.model.settings.voice_search && (!voice.model_present || voice.program_missing) {
                 self.voice_set(false);

@@ -42,14 +42,18 @@ const FILES: [(&str, &str); 3] = [
 /// The unpacked files, in bytes.
 const MODEL_BYTES: u64 = 70_677_867 + 769 + 19_551;
 /// The recognizer program: one file, built from Y2Linux `tools/asr` (sherpa-onnx with ONNX Runtime,
-/// static). The build is not reproducible: the hash names the build in the release, which ran
-/// under emulation (qemu) and has not run on a player yet (2026-12-17).
+/// static). The build is not reproducible: the hash names the build in the release, the one
+/// tested on a player (2026-12-17).
 const PROGRAM_URL: &str =
     "https://github.com/jonasevcik/Y2Linux/releases/download/y2-asr-2/y2-asr-2";
 const PROGRAM_SIZE: u64 = 26_242_628;
 const PROGRAM_SHA256: &str = "1a1e0a0f1df5b944d8775175f69984036faf97f014f3ef88058e8263edc62dc5";
 /// Its name in the voice folder.
 const PROGRAM_FILE: &str = "y2-asr-2";
+/// What the English version of Voice Search kept in the voice folder: its model (44 MB), the
+/// leftovers of its installs and its program (26 MB). Nothing reads them any more.
+const ENGLISH_DIRS: [&str; 3] = ["model", "model.new", "model.old"];
+const ENGLISH_PROGRAM: &str = "y2-asr";
 /// Room kept free besides what a download holds at its fullest (the program, the archive and the
 /// unpacked files at once): the data partition also holds the library's records.
 const SPARE: u64 = 16_000_000;
@@ -73,7 +77,7 @@ pub struct Program {
 /// What a download needs; `Settings::real` is the real thing on the player, tests use their own.
 #[derive(Clone)]
 pub struct Settings {
-    /// Where the program and `model/` go, and the scratch folder beside them.
+    /// Where the program and the model's folder go, and the scratch folder beside them.
     pub folder: PathBuf,
     pub curl: String,
     /// The recognizer program, when it is missing: fetched first.
@@ -183,17 +187,22 @@ impl Drop for Download {
     }
 }
 
-/// What a download left in `folder` when the app stopped in the middle of it. Nothing is running
-/// then: call it before the first download.
+/// What a download left in `folder` when the app stopped in the middle of it, and the English
+/// version's files. Nothing is running then: call it before the first download.
 pub fn tidy(settings: &Settings) {
-    let (model, staged, old) = model_dirs(&settings.folder);
+    let folder = &settings.folder;
+    let (model, staged, old) = model_dirs(folder);
     // Stopped between the two renames of an install: the model before comes back.
     if !model.exists() && old.exists() {
         let _ = fs::rename(&old, &model);
     }
-    let _ = fs::remove_dir_all(settings.folder.join("download"));
+    let _ = fs::remove_dir_all(folder.join("download"));
     let _ = fs::remove_dir_all(staged);
     let _ = fs::remove_dir_all(old);
+    for dir in ENGLISH_DIRS {
+        let _ = fs::remove_dir_all(folder.join(dir));
+    }
+    let _ = fs::remove_file(folder.join(ENGLISH_PROGRAM));
 }
 
 struct Job {

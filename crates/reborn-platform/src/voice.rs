@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 /// Where the speech model and the downloaded recognizer program live.
 pub const FOLDER: &str = "/data/system/voice";
-/// The model's folder in `FOLDER`. The English version of Voice Search keeps its model in `model`
-/// and its program as `y2-asr`: they are left alone, so both versions work on one player.
+/// The model's folder in `FOLDER`. The English version of Voice Search used `model` and `y2-asr`:
+/// `tidy_download` deletes them.
 pub const MODEL_DIR: &str = "model-any";
 /// The files of the model (ZIPA small, any language).
 pub const MODEL_FILES: [&str; 2] = ["model.int8.onnx", "tokens.txt"];
