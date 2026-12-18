@@ -2131,7 +2131,13 @@ fn settings_has_eight_places_and_each_setting_has_one_home() {
     select_key(&mut ui, &mut m, "customize:buttons");
     assert_eq!(
         labels(&ui, &m),
-        ["Layout", "In Menus", "On Now Playing", "Screen Off"]
+        [
+            "Layout",
+            "In Menus",
+            "On Now Playing",
+            "Screen Off",
+            "Voice Search"
+        ]
     );
     assert_eq!(
         row(&ui, &m, "customize:buttons:layouts").secondary,
@@ -10736,4 +10742,250 @@ fn the_fm_tuner_waits_for_a_search_and_a_list_without_the_page_has_the_row() {
         .map(|r| r.key)
         .collect();
     assert_eq!(keys, ["radio_fm_scan", "radio_fm_manual", "station:0"]);
+}
+
+/// Customize > Buttons with the buttons page open.
+fn buttons_page() -> (Ui, AppModel) {
+    let mut m = app(Screen::Customize);
+    m.navigation.filter = "buttons".into();
+    (radios(), m)
+}
+
+#[test]
+fn the_voice_search_switch_asks_for_the_model_before_it_turns_on() {
+    let (mut ui, mut m) = buttons_page();
+    assert_eq!(row(&ui, &m, "btn_voice").kind, RowKind::Toggle(false));
+    // No model on the player: Select asks, and nothing is on yet.
+    assert!(matches!(
+        select_key(&mut ui, &mut m, "btn_voice"),
+        Effect::None
+    ));
+    assert_eq!(
+        m.navigation.modal,
+        Some(Modal::Confirm(ConfirmAction::VoiceModel))
+    );
+    assert!(!m.settings.voice_search);
+    let (title, body) = ui.modal_copy(&m);
+    assert_eq!(title, "Download Speech Model?");
+    assert!(body.contains("does not work without it"), "{body}");
+    let rows = ui.modal_rows_public(&m, &[]);
+    assert_eq!(rows[1].label, "Download");
+    // Download: the app starts it.
+    m.navigation.modal_focus = 1;
+    assert!(matches!(
+        ui.model_action(&mut m, Action::Select),
+        Effect::VoiceModelDownload
+    ));
+    assert!(m.navigation.modal.is_none());
+}
+
+#[test]
+fn the_voice_search_switch_offers_the_recognizer_with_or_without_the_model() {
+    let (mut ui, mut m) = buttons_page();
+    // Neither is on the player: one question names both.
+    m.voice.program_missing = true;
+    assert!(matches!(
+        select_key(&mut ui, &mut m, "btn_voice"),
+        Effect::None
+    ));
+    assert_eq!(
+        m.navigation.modal,
+        Some(Modal::Confirm(ConfirmAction::VoiceModel))
+    );
+    assert!(!m.settings.voice_search);
+    let (title, body) = ui.modal_copy(&m);
+    assert_eq!(title, "Download Voice Search?");
+    assert!(body.contains("recognizer and a speech model"), "{body}");
+    assert!(body.contains("83 MB over Wi-Fi"), "{body}");
+    assert!(body.contains("97 MB on the player"), "{body}");
+    assert!(!ui.notice.contains("not in this image"), "{}", ui.notice);
+    // The model is there, the recognizer is not: the question is about the recognizer alone, and
+    // the switch does not go on by itself.
+    m.navigation.modal = None;
+    m.voice.model_present = true;
+    assert!(matches!(
+        select_key(&mut ui, &mut m, "btn_voice"),
+        Effect::None
+    ));
+    assert_eq!(
+        m.navigation.modal,
+        Some(Modal::Confirm(ConfirmAction::VoiceModel))
+    );
+    let (title, body) = ui.modal_copy(&m);
+    assert_eq!(title, "Download Recognizer?");
+    assert!(body.contains("26 MB"), "{body}");
+    assert!(!m.settings.voice_search);
+    // Download: the app starts it.
+    m.navigation.modal_focus = 1;
+    assert!(matches!(
+        ui.model_action(&mut m, Action::Select),
+        Effect::VoiceModelDownload
+    ));
+}
+
+#[test]
+fn the_button_pages_show_the_voice_search_hold_the_buttons_act_on() {
+    use reborn_core::buttons::{Command, Control, Gesture, Layer};
+    let (ui, mut m) = buttons_page();
+    m.settings.voice_search = true;
+    let layout = ui.in_use_for_test(&m);
+    assert_eq!(
+        layout.resolve(Layer::Menus, Control::PlayPause, Gesture::Hold),
+        Command::VoiceSearch
+    );
+    let saved = m.settings.buttons.layout();
+    assert_eq!(
+        saved.resolve(Layer::Menus, Control::PlayPause, Gesture::Hold),
+        Command::NowPlaying
+    );
+}
+
+#[test]
+fn the_voice_search_switch_turns_on_and_off_when_the_model_and_the_recognizer_are_there() {
+    let (mut ui, mut m) = buttons_page();
+    m.voice.model_present = true;
+    m.voice.program_missing = false;
+    assert!(matches!(
+        select_key(&mut ui, &mut m, "btn_voice"),
+        Effect::SetVoiceSearch(true)
+    ));
+    assert!(m.navigation.modal.is_none());
+    m.settings.voice_search = true;
+    assert_eq!(row(&ui, &m, "btn_voice").kind, RowKind::Toggle(true));
+    assert!(matches!(
+        select_key(&mut ui, &mut m, "btn_voice"),
+        Effect::SetVoiceSearch(false)
+    ));
+}
+
+#[test]
+fn a_running_model_download_shows_its_progress_and_select_cancels_it() {
+    let (mut ui, mut m) = buttons_page();
+    m.voice.downloading = Some(37);
+    assert_eq!(row(&ui, &m, "btn_voice").secondary, "Downloading 37%");
+    assert!(matches!(
+        select_key(&mut ui, &mut m, "btn_voice"),
+        Effect::VoiceModelCancel
+    ));
+    m.voice.downloading = None;
+    m.voice.failed = true;
+    assert_eq!(row(&ui, &m, "btn_voice").secondary, "Download failed");
+}
+
+#[test]
+fn a_voice_search_hold_listens_and_its_release_ends_it() {
+    let mut ui = Ui::default();
+    let mut m = app(Screen::Music);
+    assert!(matches!(
+        ui.model_action(
+            &mut m,
+            Action::Command(reborn_core::buttons::Command::VoiceSearch)
+        ),
+        Effect::VoiceStart
+    ));
+    assert!(matches!(
+        ui.model_action(&mut m, Action::VoiceSearchEnd),
+        Effect::VoiceEnd
+    ));
+    // A menu in front of it: no listening behind it.
+    Ui::open_modal(&mut m, Modal::ContextMenu);
+    assert!(matches!(
+        ui.model_action(
+            &mut m,
+            Action::Command(reborn_core::buttons::Command::VoiceSearch)
+        ),
+        Effect::None
+    ));
+}
+
+#[test]
+fn voice_search_is_offered_for_holds_only() {
+    let (mut ui, mut m) = buttons_page();
+    select_key(&mut ui, &mut m, "customize:buttons:menus");
+    select_key(&mut ui, &mut m, "customize:buttons:menus:select");
+    select_key(&mut ui, &mut m, "customize:buttons:menus:select:hold");
+    assert!(labels(&ui, &m).contains(&"Voice Search".to_string()));
+    ui.model_action(&mut m, Action::Back);
+    select_key(&mut ui, &mut m, "customize:buttons:menus:select:press");
+    assert!(!labels(&ui, &m).contains(&"Voice Search".to_string()));
+    // The dark offers it: it works in a pocket.
+    ui.model_action(&mut m, Action::Back);
+    ui.model_action(&mut m, Action::Back);
+    ui.model_action(&mut m, Action::Back);
+    select_key(&mut ui, &mut m, "customize:buttons:screen_off");
+    select_key(&mut ui, &mut m, "customize:buttons:screen_off:select");
+    select_key(&mut ui, &mut m, "customize:buttons:screen_off:select:hold");
+    assert!(labels(&ui, &m).contains(&"Voice Search".to_string()));
+}
+
+#[test]
+fn the_buttons_page_shows_voice_search_on_play_pause_when_it_is_on() {
+    let (ui, mut m) = buttons_page();
+    m.settings.voice_search = true;
+    assert_eq!(
+        ui.button_summary(
+            &m,
+            reborn_core::buttons::Layer::Menus,
+            reborn_core::buttons::Control::PlayPause
+        ),
+        "Play/Pause · held: Voice Search"
+    );
+    m.settings.voice_search = false;
+    assert_eq!(
+        ui.button_summary(
+            &m,
+            reborn_core::buttons::Layer::Menus,
+            reborn_core::buttons::Control::PlayPause
+        ),
+        "Play/Pause · held: Now Playing"
+    );
+    // What the router gets: Voice Search on the hold, nothing rewritten in the saved layout.
+    m.settings.voice_search = true;
+    let context = ui.button_context(&m);
+    assert_eq!(
+        context.layout.resolve(
+            reborn_core::buttons::Layer::Menus,
+            reborn_core::buttons::Control::PlayPause,
+            reborn_core::buttons::Gesture::Hold
+        ),
+        reborn_core::buttons::Command::VoiceSearch
+    );
+    assert_eq!(
+        m.settings.buttons.layout().resolve(
+            reborn_core::buttons::Layer::Menus,
+            reborn_core::buttons::Control::PlayPause,
+            reborn_core::buttons::Gesture::Hold
+        ),
+        reborn_core::buttons::Command::NowPlaying
+    );
+}
+
+#[test]
+fn the_voice_search_list_plays_the_pick_and_closes() {
+    let mut ui = Ui::default();
+    let mut m = app(Screen::Music);
+    m.voice.choices = vec![
+        reborn_core::voice::Choice {
+            title: "Intro".into(),
+            detail: "Beta Wolves".into(),
+        },
+        reborn_core::voice::Choice {
+            title: "Gamma Ray Gun".into(),
+            detail: "All songs".into(),
+        },
+    ];
+    ui.show_voice_choices(&mut m);
+    let rows = ui.modal_rows_public(&m, &[]);
+    assert_eq!(
+        rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(),
+        ["Intro", "Gamma Ray Gun"]
+    );
+    assert_eq!(rows[0].secondary, "Beta Wolves");
+    assert_eq!(ui.modal_copy(&m).0, "Which One?");
+    m.navigation.modal_focus = 1;
+    assert!(matches!(
+        ui.model_action(&mut m, Action::Select),
+        Effect::VoicePick(1)
+    ));
+    assert!(m.navigation.modal.is_none());
 }

@@ -22,6 +22,7 @@ mod skins;
 mod sleep_timer;
 mod video;
 mod views;
+mod voice;
 mod volume;
 use eq_files::*;
 use main_loop::*;
@@ -304,6 +305,8 @@ struct Runtime {
     model: AppModel,
     ui: Ui,
     lyrics: lyrics::Controller,
+    /// Voice Search: the recognizer, the index of the library, the search in progress.
+    voice: voice::Controller,
     /// The single owner of platform observation and platform operations.
     platform: Option<client::Client>,
     /// A refresh (not a user operation) is in flight.

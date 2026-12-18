@@ -1,0 +1,691 @@
+# What ZIPA small (int8, sherpa-onnx 2.0.4) heard for tools/voice/names.tsv and talk.tsv, spoken by
+# macOS voices (tools/voice/hear.py). Columns: language, voice, kind, artist, name, heard.
+cs	Zuzana	artist	Karel Gott		kaɾeəlgot
+cs	Zuzana	artist	Lucie Bílá		lutsejabila
+cs	Zuzana	artist	Jaromír Nohavica		jaromirnohavetsa
+cs	Zuzana	artist	Čechomor		tʃɛxolmɔrə
+cs	Zuzana	artist	Kryštof		kriʃtof
+cs	Zuzana	artist	Chinaski		xinɑski
+cs	Zuzana	artist	Divokej Bill		givokajibel
+cs	Zuzana	artist	Mňága a Žďorp		mnjagaɑdʒgjɔrb
+cs	Zuzana	artist	Marta Kubišová		martakobeʃova
+cs	Zuzana	artist	Tomáš Klus		tomaaʃkrows
+cs	Zuzana	artist	Hana Zagorová		vanazagorova
+cs	Zuzana	artist	Michal David		mexaldavet
+cs	Zuzana	artist	Tři sestry		trisestre
+cs	Zuzana	artist	Ivan Mládek		evɑnmlaːdɛk
+cs	Zuzana	artist	Waldemar Matuška		valdemarmatuʃka
+cs	Zuzana	song	Karel Gott	Lady Carneval	kaɾrealgotlaidetʃarneval
+cs	Zuzana	title	Karel Gott	Lady Carneval	lɛjiditsarneval
+cs	Zuzana	song	Olympic	Jasná zpráva	olimpiksijasnaːspraːːva
+cs	Zuzana	title	Olympic	Jasná zpráva	jasnɑasprɑva
+cs	Zuzana	song	Marta Kubišová	Modlitba pro Martu	martakubeʃovaamogledbapromartu
+cs	Zuzana	title	Marta Kubišová	Modlitba pro Martu	moglidbapɾomartu
+cs	Zuzana	song	Kabát	Pohoda	kabaːtpohoda
+cs	Zuzana	title	Kabát	Pohoda	puxoʊdja
+cs	Zuzana	song	Lucie	Medvídek	luːtsejɛmɛgviːdɛk
+cs	Zuzana	title	Lucie	Medvídek	mɛdviːdɛk
+cs	Zuzana	song	Jaromír Nohavica	Těšínská	jaromirnohavetsakjaʃinska
+cs	Zuzana	title	Jaromír Nohavica	Těšínská	kjaʃinska
+cs	Zuzana	song	Divokej Bill	Čmelák	gjivokɛjibeltʃimelaːk
+cs	Zuzana	title	Divokej Bill	Čmelák	tʃymelak
+cs	Zuzana	song	Mňága a Žďorp	Hodinový hotel	mɲjagaadʒgɔrbhɔgenɔvijihotɛl
+cs	Zuzana	title	Mňága a Žďorp	Hodinový hotel	hogenovijhotɛl
+cs	Zuzana	song	Ivan Mládek	Jožin z bažin	evanmladjakijowʒenəsəbaʒen
+cs	Zuzana	title	Ivan Mládek	Jožin z bažin	jawʐɛnɑsɨbaʐɛnu
+cs	Zuzana	song	Waldemar Matuška	Slavíci z Madridu	valdɛmarmatuʂkaslavitsɨjsmadrɨduk
+cs	Zuzana	title	Waldemar Matuška	Slavíci z Madridu	sɭlavitsɨjsmɑdrɨdu
+cs	Zuzana	song	Hana Zagorová	Duhová víla	hanazagorovaːduhovaːviːla
+cs	Zuzana	title	Hana Zagorová	Duhová víla	duhovaːviːla
+cs	Zuzana	song	Michal David	Céčka sbírej	mixɑldavidtsɛtʃkazbiːraejt
+cs	Zuzana	title	Michal David	Céčka sbírej	sɛtʃkazbiːraeːt
+cs	Zuzana	album	Olympic	Želva	ʒɛləva
+cs	Zuzana	artist_album	Olympic	Želva	ɔlimpiksdʒɛlva
+cs	Zuzana	album_word	Olympic	Želva	albumʒɛlva
+cs	Zuzana	album	Kabát	Colorado	soloradʒo
+cs	Zuzana	artist_album	Kabát	Colorado	kabatsolorado
+cs	Zuzana	album_word	Kabát	Colorado	albumsoloradʒo
+cs	Zuzana	album	Čechomor	Proměny	pɾɔmənɲiəne
+cs	Zuzana	artist_album	Čechomor	Proměny	tʂɛxomorbromnʲɛnɨ
+cs	Zuzana	album_word	Čechomor	Proměny	albumpɾɔmɲiəne
+cs	Zuzana	album	Jaromír Nohavica	Darmoděj	darmogjajejt
+cs	Zuzana	artist_album	Jaromír Nohavica	Darmoděj	jaromirnohavetsadarmogjaet
+cs	Zuzana	album_word	Jaromír Nohavica	Darmoděj	albumdɛarmogjiaɛt
+en	Daniel	artist	Arctic Monkeys		pɑɹtɪkməŋgliz
+en	Samantha	artist	Arctic Monkeys		ɑɹktɪkməŋkeɪz
+en	Zuzana	artist	Arctic Monkeys		artskitsmɔŋkɛjis
+en	Daniel	artist	Coldplay		tɛʊldpl̴eɪ
+en	Samantha	artist	Coldplay		koʊldpl̴eɪ
+en	Zuzana	artist	Coldplay		solutplaji
+en	Daniel	artist	Queen		hein
+en	Samantha	artist	Queen		kwin
+en	Zuzana	artist	Queen		gvin
+en	Daniel	artist	Pink Floyd		pɪŋkfl̴ɔɪd
+en	Samantha	artist	Pink Floyd		θɪŋkfl̴aɪd
+en	Zuzana	artist	Pink Floyd		pɪŋkflɔjɪt
+en	Daniel	artist	The Beatles		ðəbikəl̴z
+en	Samantha	artist	The Beatles		ðəbitəl̴z
+en	Zuzana	artist	The Beatles		dbiːtfelus
+en	Daniel	artist	Radiohead		ɹɛdidujuɹʊhæ˞d
+en	Samantha	artist	Radiohead		ɹeɪdioʊhɛd
+en	Zuzana	artist	Radiohead		fradejohejat
+en	Daniel	artist	Muse		mjuz
+en	Samantha	artist	Muse		mjuz
+en	Zuzana	artist	Muse		musɛ
+en	Daniel	artist	U2		bjutu
+en	Samantha	artist	U2		jutu
+en	Zuzana	artist	U2		udbɑ
+en	Daniel	artist	Adele		adawəl
+en	Samantha	artist	Adele		əɪdaʊl
+en	Zuzana	artist	Adele		adelɛ
+en	Daniel	artist	Metallica		mətæl̴ɪkə
+en	Samantha	artist	Metallica		mətælɪkə
+en	Zuzana	artist	Metallica		metalitza
+en	Daniel	artist	Nirvana		nəvɑnə
+en	Samantha	artist	Nirvana		nɛrvɑnə
+en	Zuzana	artist	Nirvana		nirvɑna
+en	Daniel	artist	Red Hot Chili Peppers		ɹɛdhɑktʃɪlipeɪpə˞z
+en	Samantha	artist	Red Hot Chili Peppers		ɹɛdhɑttdʒɪlipɛpɜ˞z
+en	Zuzana	artist	Red Hot Chili Peppers		brɛdhothilijpæjpɛrs
+en	Daniel	artist	Billie Eilish		bɪliaɪl̴ɪʃ
+en	Samantha	artist	Billie Eilish		bɪlihaɪlɪʃ
+en	Zuzana	artist	Billie Eilish		bilijeæjilis
+en	Daniel	artist	Imagine Dragons		ɪmædʒəndɹægənz
+en	Samantha	artist	Imagine Dragons		ɪmædʒəndɹægənz
+en	Zuzana	artist	Imagine Dragons		imaginɛjdragons
+en	Daniel	artist	Depeche Mode		dəpɛʃmoʊd
+en	Samantha	artist	Depeche Mode		dəpæʃmaʊd
+en	Zuzana	artist	Depeche Mode		depɛxɛlmodɛ
+en	Daniel	song	Queen	Bohemian Rhapsody	kwinboʊhimiənɹæpsədi
+en	Samantha	song	Queen	Bohemian Rhapsody	kwinboʊhimiəndɹæpsɪti
+en	Zuzana	song	Queen	Bohemian Rhapsody	kviːnbohɛmejanuraapsede
+en	Daniel	title	Queen	Bohemian Rhapsody	boʊhimiənɹæpɪsədi
+en	Samantha	title	Queen	Bohemian Rhapsody	boʊhimiənɹæpsɪtdi
+en	Zuzana	title	Queen	Bohemian Rhapsody	bohɛmejɑnuræpsɛdi
+en	Daniel	song	Pink Floyd	Wish You Were Here	heɪŋkflɔɪdwɪʃjuwə˞hiɹ
+en	Samantha	song	Pink Floyd	Wish You Were Here	pɪŋkfl̴ɔɪdwɪʃjuwɜ˞hiɹ
+en	Zuzana	song	Pink Floyd	Wish You Were Here	pinkflojitvesxhijuːvɛrehɛrɛ
+en	Daniel	title	Pink Floyd	Wish You Were Here	wɪʃjuwɪ˞hiɹ
+en	Samantha	title	Pink Floyd	Wish You Were Here	wɪʃjuwɜ˞hiɹ
+en	Zuzana	title	Pink Floyd	Wish You Were Here	vishijuːvɛrehɛrɛ
+en	Daniel	song	Arctic Monkeys	505	ɑɹktɪkməŋkizfaɪvhəndɜ˞dəndfaɪv
+en	Samantha	song	Arctic Monkeys	505	ɑɹktɪkməŋkizfaɪvhəndɜ˞ədfaɪv
+en	Zuzana	song	Arctic Monkeys	505	ɑrtskitsmonkɑjijspʲɛtsɛtpʲɛt
+en	Daniel	title	Arctic Monkeys	505	faɪvhəndɹədəndfaɪv
+en	Samantha	title	Arctic Monkeys	505	faɪvhʌndɹədfaɪv
+en	Zuzana	title	Arctic Monkeys	505	pʲɛtzɛtpʲɛɛt
+en	Daniel	song	Coldplay	Yellow	heɪldipl̴eɪjɛl̴oʊ
+en	Samantha	song	Coldplay	Yellow	koʊʊldleɪjɛl̴oʊ
+en	Zuzana	song	Coldplay	Yellow	solutplajidiɛlof
+en	Daniel	title	Coldplay	Yellow	jɛl̴oʊ
+en	Samantha	title	Coldplay	Yellow	jaloʊ
+en	Zuzana	title	Coldplay	Yellow	jɛlɔf
+en	Daniel	song	Nirvana	Smells Like Teen Spirit	nəʊvænəsmɛl̴zl̴aɪktimspɪɹɪt
+en	Samantha	song	Nirvana	Smells Like Teen Spirit	nɔ˞vænəsmɛɪl̴zl̴aɪktinspɪɹɪt
+en	Zuzana	song	Nirvana	Smells Like Teen Spirit	nirvɑnɑsmɛjlslɑjiktɛnspirit
+en	Daniel	title	Nirvana	Smells Like Teen Spirit	smɛl̴zlaɪktimspɪɹət
+en	Samantha	title	Nirvana	Smells Like Teen Spirit	smɛl̴zlaɪktinspɪɹət
+en	Zuzana	title	Nirvana	Smells Like Teen Spirit	smellslaːiktenspirit
+en	Daniel	song	Radiohead	Creep	ɹeɪdioʊhædkɹig
+en	Samantha	song	Radiohead	Creep	ɹeɪdioʊhædkɹeɪv
+en	Zuzana	song	Radiohead	Creep	radijoːhelɑttsrɛp
+en	Daniel	title	Radiohead	Creep	gɹiv
+en	Samantha	title	Radiohead	Creep	kɹeɪd
+en	Zuzana	title	Radiohead	Creep	srɛmɛp
+en	Daniel	song	Muse	Uprising	mjuzəpɹaɪzɪŋ
+en	Samantha	song	Muse	Uprising	mjuzəvɹaɪzɪŋ
+en	Zuzana	song	Muse	Uprising	musɛuprejsiŋnk
+en	Daniel	title	Muse	Uprising	kəpɹaɪzɪŋ
+en	Samantha	title	Muse	Uprising	aɪpɹaɪzɪŋ
+en	Zuzana	title	Muse	Uprising	uwpɾejsɛŋk
+en	Daniel	song	Adele	Hello	aɪdɛlhəloʊ
+en	Samantha	song	Adele	Hello	ədɛlhɛloʊ
+en	Zuzana	song	Adele	Hello	adelejhelɔ
+en	Daniel	title	Adele	Hello	həloʊ
+en	Samantha	title	Adele	Hello	hɛl̴oʊ
+en	Zuzana	title	Adele	Hello	hɛlɔ
+en	Daniel	song	Metallica	Nothing Else Matters	mətæləkənnəθɪŋɛlsmætə˞z
+en	Samantha	song	Metallica	Nothing Else Matters	mətæl̴əkʊnnəθɪŋɛlsmætɜ˞z
+en	Zuzana	song	Metallica	Nothing Else Matters	metalidzanutiŋgɛlsɛmatɛrs
+en	Daniel	title	Metallica	Nothing Else Matters	nəθɪŋɛl̴smætɜ˞z
+en	Samantha	title	Metallica	Nothing Else Matters	nəθɪŋɛlsmætɜ˞z
+en	Zuzana	title	Metallica	Nothing Else Matters	noθiŋkelsematers
+en	Daniel	song	Eminem	Lose Yourself	ɛmənæɪml̴uzjʊ˞sɛl̴f
+en	Samantha	song	Eminem	Lose Yourself	ɛmənhɛɪml̴uzjʊ˞sɛl̴f
+en	Zuzana	song	Eminem	Lose Yourself	ɛminɛmlossejowresɛlf
+en	Daniel	title	Eminem	Lose Yourself	l̴uzjʊ˞sɛl̴f
+en	Samantha	title	Eminem	Lose Yourself	luʊzjʊ˞sɛl̴f
+en	Zuzana	title	Eminem	Lose Yourself	lossɛjowrəsɛlf
+en	Daniel	song	Linkin Park	In the End	l̴ɪŋkənpɑɹkɪnðəɛnd
+en	Samantha	song	Linkin Park	In the End	l̴ɪŋkənpɑɹkɪnðəɛnd
+en	Zuzana	song	Linkin Park	In the End	linkinpɑrkɪntend
+en	Daniel	title	Linkin Park	In the End	ɪnðəɛnd
+en	Samantha	title	Linkin Park	In the End	ɪnðəɛnd
+en	Zuzana	title	Linkin Park	In the End	ɪnhɛtɛnd
+en	Daniel	song	Billie Eilish	Bad Guy	bɪliaɪl̴ɪʃbædgaɪ
+en	Samantha	song	Billie Eilish	Bad Guy	bɪlihaɪlɪʃbædgaɪ
+en	Zuzana	song	Billie Eilish	Bad Guy	belijɛæjilijsxibɑtgui
+en	Daniel	title	Billie Eilish	Bad Guy	bædgaɪ
+en	Samantha	title	Billie Eilish	Bad Guy	bædgaɪd
+en	Zuzana	title	Billie Eilish	Bad Guy	bɑdbuli
+en	Daniel	song	Imagine Dragons	Believer	ɪmædʒəndɹægənzbɪl̴ivhə˞
+en	Samantha	song	Imagine Dragons	Believer	ɪmædʒəndɹægənɛzbɪl̴ivɜ˞
+en	Zuzana	song	Imagine Dragons	Believer	imɑginɛdrægonzbɛlijevɛr
+en	Daniel	title	Imagine Dragons	Believer	bəliːvə
+en	Samantha	title	Imagine Dragons	Believer	bɪlivə˞
+en	Zuzana	title	Imagine Dragons	Believer	bɛlijɛvɛr
+en	Daniel	song	Depeche Mode	Enjoy the Silence	ðəpɛʃmoʊdɛndʒɔɪðəsaɪl̴əns
+en	Samantha	song	Depeche Mode	Enjoy the Silence	dəpɛʃmoʊdɛndʒɔɪdðəsaɪləns
+en	Zuzana	song	Depeche Mode	Enjoy the Silence	depɛhemodeɛndijoljedtsilɛnsɛ
+en	Daniel	title	Depeche Mode	Enjoy the Silence	ɛndʒɔɪðəsaɪləns
+en	Samantha	title	Depeche Mode	Enjoy the Silence	ɛndʒɔɪðəsaɪləns
+en	Zuzana	title	Depeche Mode	Enjoy the Silence	ɛndijolgidsilɛndsɛ
+en	Daniel	song	The Killers	Mr. Brightside	ðəkɪl̴ə˞zmɪstə˞bɹaɪtsaɪd
+en	Samantha	song	The Killers	Mr. Brightside	ðəkɪl̴ə˞zmɪstə˞bɹaɪtsaɪd
+en	Zuzana	song	The Killers	Mr. Brightside	dkilersɛmɛrbrikhtside
+en	Daniel	title	The Killers	Mr. Brightside	mɪstə˞bɹaɪdsaɪd
+en	Samantha	title	The Killers	Mr. Brightside	mɪstə˞bɹaɪtsaɪd
+en	Zuzana	title	The Killers	Mr. Brightside	ɛmɛrbrikfpysidæ
+en	Daniel	song	Red Hot Chili Peppers	Californication	ɹɛdhɑɹktʃɪlipɛpə˞zkæl̴əfɔɹnjəʊkeɪʃən
+en	Samantha	song	Red Hot Chili Peppers	Californication	ɹɛdhɑttʃɪlipɛpɜ˞zkæl̴əfɔɹnjəkeɪʃən
+en	Zuzana	song	Red Hot Chili Peppers	Californication	brɛdhotxilijpɛperstsalifɔrnijtsatejɔn
+en	Daniel	title	Red Hot Chili Peppers	Californication	tæl̴əfoʊnəpeɪʃən
+en	Samantha	title	Red Hot Chili Peppers	Californication	kæləfɔɹnjəkeɪʃən
+en	Zuzana	title	Red Hot Chili Peppers	Californication	tsalifɔrnitsjatejɔn
+en	Daniel	song	Ed Sheeran	Shape of You	ɛdʃɪɹəndʃeɪpəvju
+en	Samantha	song	Ed Sheeran	Shape of You	ɛdʃjʊɹəndʃeɪkəvju
+en	Zuzana	song	Ed Sheeran	Shape of You	ɛtɪzhɛleɪræmɪzhæpejɔfhiuː
+en	Daniel	title	Ed Sheeran	Shape of You	ʃeɪpəvju
+en	Samantha	title	Ed Sheeran	Shape of You	ʃeɪkəvju
+en	Zuzana	title	Ed Sheeran	Shape of You	zhɑpejɔfhimu
+en	Daniel	song	Toto	Africa	tolʊtoʊæfɹɪkə
+en	Samantha	song	Toto	Africa	toʊtəlæfɹɪkə
+en	Zuzana	song	Toto	Africa	totəwafəɾətʃa
+en	Daniel	title	Toto	Africa	æfrika
+en	Samantha	title	Toto	Africa	æfrikə
+en	Zuzana	title	Toto	Africa	afritʃa
+en	Daniel	album	The Beatles	Abbey Road	hæbiɹoʊd
+en	Samantha	album	The Beatles	Abbey Road	æbiɹoʊd
+en	Zuzana	album	The Beatles	Abbey Road	abæjiroɑt
+en	Daniel	artist_album	The Beatles	Abbey Road	ðəbikəl̴ɛzæbiɹoʊd
+en	Samantha	artist_album	The Beatles	Abbey Road	ðəbidəlɛzæbiɹoʊd
+en	Zuzana	artist_album	The Beatles	Abbey Road	dbiːtwɛlsabajirolat
+en	Daniel	album_word	The Beatles	Abbey Road	ælbəmæbiɹoʊd
+en	Samantha	album_word	The Beatles	Abbey Road	ælbəmæbiɹoʊd
+en	Zuzana	album_word	The Beatles	Abbey Road	ɑlbumɑbæjijrovɑtd
+en	Daniel	album	Pink Floyd	The Dark Side of the Moon	ðədɑɹksaɪdəvðəmun
+en	Samantha	album	Pink Floyd	The Dark Side of the Moon	ðədɑɹksaɪdəvðəmun
+en	Zuzana	album	Pink Floyd	The Dark Side of the Moon	ðədɑɹksɪdiəvhɪdəmɔʊn
+en	Daniel	artist_album	Pink Floyd	The Dark Side of the Moon	hɪŋkfl̴ɔɪdðədɑɹksaɪdəvðəmun
+en	Samantha	artist_album	Pink Floyd	The Dark Side of the Moon	pɪŋkfl̴ɔɪdðədɑɹksaɪdəvðəmun
+en	Zuzana	artist_album	Pink Floyd	The Dark Side of the Moon	pɪŋkfl̴oʊɪtæðədɑɹksɪtiəvədəmɔʊn
+en	Daniel	album_word	Pink Floyd	The Dark Side of the Moon	ælbəmðədɑɹksaɪdəvðəmun
+en	Samantha	album_word	Pink Floyd	The Dark Side of the Moon	ælbəmðədɑɹksaɪdəvðəmun
+en	Zuzana	album_word	Pink Floyd	The Dark Side of the Moon	albumtedɑrksɛdeoːfdəmɔwn
+en	Daniel	album	Radiohead	OK Computer	oʊkeɪkəmpjutɜ˞
+en	Samantha	album	Radiohead	OK Computer	oʊkeɪkəmpjutɜ˞
+en	Zuzana	album	Radiohead	OK Computer	okatsompoter
+en	Daniel	artist_album	Radiohead	OK Computer	ɹeɪdioʊhædoʊkeɪkəmpjutɜ˞
+en	Samantha	artist_album	Radiohead	OK Computer	ɹeɪdioʊhɛdoʊkeɪkəmpjutɜ˞
+en	Zuzana	artist_album	Radiohead	OK Computer	radijoːhɛlɑtokaːtsomputɛr
+en	Daniel	album_word	Radiohead	OK Computer	ælbəmloʊkeɪikəmpjutɜ˞
+en	Samantha	album_word	Radiohead	OK Computer	ælbəmɪlkeɪkəmpjutɜ˞
+en	Zuzana	album_word	Radiohead	OK Computer	albumokatsonpotɛr
+en	Daniel	album	Nirvana	Nevermind	nɛvɜ˞maɪnd
+en	Samantha	album	Nirvana	Nevermind	nɛvɜ˞maɪnd
+en	Zuzana	album	Nirvana	Nevermind	nɛvɛrmɛnt
+en	Daniel	artist_album	Nirvana	Nevermind	nəʊvænənɛvə˞maɪnd
+en	Samantha	artist_album	Nirvana	Nevermind	nɔɹvænənɛvɜ˞maɪnd
+en	Zuzana	artist_album	Nirvana	Nevermind	nirvananɛvɛrmɛnt
+en	Daniel	album_word	Nirvana	Nevermind	æl̴bəmnɛvɜ˞maɪnd
+en	Samantha	album_word	Nirvana	Nevermind	ælbəmnɛvɜ˞maɪnd
+en	Zuzana	album_word	Nirvana	Nevermind	albumnɛvɛrmɛnt
+en	Daniel	album	Michael Jackson	Thriller	θɹiɪlə˞
+en	Samantha	album	Michael Jackson	Thriller	θɹilɛ˞
+en	Zuzana	album	Michael Jackson	Thriller	trilajrə
+en	Daniel	artist_album	Michael Jackson	Thriller	maɪkəl̴dʒæksənfɹɪl̴ə˞
+en	Samantha	artist_album	Michael Jackson	Thriller	maɪkəldʒæksənθɹɪl̴ɜ˞
+en	Zuzana	artist_album	Michael Jackson	Thriller	mixɑjɛljatsksoːnitrilɛre
+en	Daniel	album_word	Michael Jackson	Thriller	ælbəmfɹɪl̴ə˞
+en	Samantha	album_word	Michael Jackson	Thriller	ælbəmθɹɪl̴ɜ˞
+en	Zuzana	album_word	Michael Jackson	Thriller	albumtriler
+en	Daniel	album	Daft Punk	Random Access Memories	ɹændəmæksɛsmɛmɜ˞iz
+en	Samantha	album	Daft Punk	Random Access Memories	ɹæʊndəmæksɛsmɛmɜ˞iz
+en	Zuzana	album	Daft Punk	Random Access Memories	rændumaksɛsmajmorejæs
+en	Daniel	artist_album	Daft Punk	Random Access Memories	dɔɹftpəŋkɹændəmæksɛsmɛmɜ˞iz
+en	Samantha	artist_album	Daft Punk	Random Access Memories	sdæfpəŋkɹæʊndɪmæksɛsmɛmɜ˞iz
+en	Zuzana	artist_album	Daft Punk	Random Access Memories	daftpunkranduŋaksɛsmɛjmorijɛs
+en	Daniel	album_word	Daft Punk	Random Access Memories	æl̴bəmɹændɪmæksɛsmɛmɜ˞iz
+en	Samantha	album_word	Daft Punk	Random Access Memories	ælbəmɹæntumæksɛsmɛmɜ˞iz
+en	Zuzana	album_word	Daft Punk	Random Access Memories	albumrɑndumɑksɛsmɛmorijæs
+sk	Laura	artist	Elán		ɛlan
+sk	Laura	artist	Richard Müller		rixhærdmuŋlær
+sk	Laura	artist	Miroslav Žbirka		mirozlɑwʐbirka
+sk	Laura	artist	Kristína		kristina
+sk	Laura	artist	Zuzana Smatanová		zuzanasmatanova
+sk	Laura	artist	Horkýže Slíže		hɔrgijʒɛzlijʒɛ
+sk	Laura	song	Elán	Láska moja	ɛlanlaskamoja
+sk	Laura	title	Elán	Láska moja	laskamoja
+sk	Laura	song	Miroslav Žbirka	Atlantída	miroslɑwʒbirkɑɑtlɑntiidɑ
+sk	Laura	title	Miroslav Žbirka	Atlantída	ætlɑntijidæ
+sk	Laura	song	Kristína	Pri káve	kristinabrikave
+sk	Laura	title	Kristína	Pri káve	prikave
+sk	Laura	song	Richard Müller	Nahý	rixhærdimuŋlɑrnahiji
+sk	Laura	title	Richard Müller	Nahý	naʁii
+sk	Laura	song	Desmod	Zhorí všetko, čo mám	besmokizhɔrifʃɛdgɔtʃomam
+sk	Laura	title	Desmod	Zhorí všetko, čo mám	zɣorifʂɛdkɔtʃɔmam
+pl	Zosia	artist	Budka Suflera		butkəɛsufleɾə
+pl	Zosia	artist	Lady Pank		ladepank
+pl	Zosia	artist	Myslovitz		meslɔwvits
+pl	Zosia	artist	Dawid Podsiadło		dɑvidpodsʲadula
+pl	Zosia	artist	Maanam		maɾanam
+pl	Zosia	artist	Czesław Niemen		tʃeswɛfnejmɛn
+pl	Zosia	song	Myslovitz	Długość dźwięku samotności	mɨjslovidzgugoʂdzdzvʲɛnkuwsɑmɔwtnowʂtsi
+pl	Zosia	title	Myslovitz	Długość dźwięku samotności	duwgostzdzvʲɛnkuwsɑjmɔwtnowʂtsij
+pl	Zosia	song	Lady Pank	Mniej niż zero	lɑdɨpɑnkmnʲɛriniʐʂzɑjrɔ
+pl	Zosia	title	Lady Pank	Mniej niż zero	mnʲɛininʂzɑjraw
+pl	Zosia	song	Maanam	Kocham cię, kochanie moje	malanɛmkoxɛmtʃɛkoxanɛmɑwjɛ
+pl	Zosia	title	Maanam	Kocham cię, kochanie moje	koxɛjɛmtsʲɛkoxanʲɛmowjɛ
+pl	Zosia	song	Czesław Niemen	Dziwny jest ten świat	ʈʂɛsuwɛfnʲɛmandʒivnəjɛsttɛnʃfijat
+pl	Zosia	title	Czesław Niemen	Dziwny jest ten świat	dzivnajɛsttɛmʂfijat
+pl	Zosia	song	Perfect	Autobiografia	pɛɾfɛtspɾaɾutobiogɾafia
+pl	Zosia	title	Perfect	Autobiografia	awutobiografia
+pl	Zosia	song	Dawid Podsiadło	Małomiasteczkowy	dɑvidpatsjʲadɭɨmɑɣɭɨmʲɪstaʈʂkovɨ
+pl	Zosia	title	Dawid Podsiadło	Małomiasteczkowy	mɑjmumjastaʈʂkovɨ
+de	Anna	artist	Rammstein		braːmstaɪn
+de	Eddy	artist	Rammstein		gɾamstəɪn
+de	Anna	artist	Die Ärzte		diːɛtstə
+de	Eddy	artist	Die Ärzte		diːɛjjɑltsteː
+de	Anna	artist	Die Toten Hosen		diːtoːtənhoːzən
+de	Eddy	artist	Die Toten Hosen		diːhɪthoːtəndhoːzən
+de	Anna	artist	Kraftwerk		kʁaftvɛʁk
+de	Eddy	artist	Kraftwerk		kɑpmeɑɾk
+de	Anna	artist	Herbert Grönemeyer		heːʁbəɾtgɾyːnəmaɪjɐ
+de	Eddy	artist	Herbert Grönemeyer		heɪəpnaʊtku˞hɪmjɑʊ
+de	Anna	artist	Nena		nina
+de	Eddy	artist	Nena		neɪna
+de	Anna	song	Nena	99 Luftballons	neːnɑnɔɪnʊntnɔøntsɪçlʊftballɔŋns
+de	Eddy	song	Nena	99 Luftballons	ineːmɑnɔɪnʊndnɔɪntzeɪkəlʊftalloːns
+de	Anna	title	Nena	99 Luftballons	nɔɪnʊntnɔɪntsɪçlʊftbalɔŋs
+de	Eddy	title	Nena	99 Luftballons	nɔɪnʊntnɔɪntzɪçlʊftballoːns
+de	Anna	song	Rammstein	Du hast	ɾaːmʃtəɪnduːhast
+de	Eddy	song	Rammstein	Du hast	ɾamstaɪnhuːhastət
+de	Anna	title	Rammstein	Du hast	duːhast
+de	Eddy	title	Rammstein	Du hast	duːhastə
+de	Anna	song	Herbert Grönemeyer	Männer	hɛːʁbəɾtgɾyːnəmaɪɐmɛnɐ
+de	Eddy	song	Herbert Grönemeyer	Männer	heɪaəpdaʊtkʊ˞hɪŋmijaʊnɛvə˞
+de	Anna	title	Herbert Grönemeyer	Männer	mɛnə
+de	Eddy	title	Herbert Grönemeyer	Männer	nɛla
+de	Anna	song	Helene Fischer	Atemlos durch die Nacht	pheːleːnəfɪʃɐɑːtɛmloːsdʊʁçdiːnaxt
+de	Eddy	song	Helene Fischer	Atemlos durch die Nacht	hɪnleːndəfɪʃaɪaltəmroːʊsmwɑtʃdiːnɑxt
+de	Anna	title	Helene Fischer	Atemlos durch die Nacht	aːtɛmloːsdʊʁçdiːnaxt
+de	Eddy	title	Helene Fischer	Atemlos durch die Nacht	deːaltɛmroːʊsdɔtdiːnaxtə
+de	Anna	song	Die Toten Hosen	Tage wie diese	diːtoːtənhoːzəntaːgəviːdiəsə
+de	Eddy	song	Die Toten Hosen	Tage wie diese	diːthoːtənhoːzəntɑːgəlviːdiːzə
+de	Anna	title	Die Toten Hosen	Tage wie diese	taːgəviːdiəsə
+de	Eddy	title	Die Toten Hosen	Tage wie diese	taːgəviːdiːzə
+de	Anna	song	Kraftwerk	Autobahn	kʁaftvɛʁkaotoːbɑːn
+de	Eddy	song	Kraftwerk	Autobahn	kɾɑftmeːlkaʊitoːlbɑn
+de	Anna	title	Kraftwerk	Autobahn	alʊtoʊbæn
+de	Eddy	title	Kraftwerk	Autobahn	aʊətoːbɑːdən
+de	Anna	song	Falco	Rock Me Amadeus	falkoʁɔkmijamadɔøs
+de	Eddy	song	Falco	Rock Me Amadeus	falkorɔkneamadɛøs
+de	Anna	title	Falco	Rock Me Amadeus	bʁɔkmiamadɔøs
+de	Eddy	title	Falco	Rock Me Amadeus	krɔkmeːamadeːms
+de	Anna	song	Die Ärzte	Schrei nach Liebe	diːɛɾtstəʃɾaɪnaːxliːbə
+de	Eddy	song	Die Ärzte	Schrei nach Liebe	diːɛltstəːʃvɾaɪnasliːbə
+de	Anna	title	Die Ärzte	Schrei nach Liebe	ʃʁaɪnaːxliːbə
+de	Eddy	title	Die Ärzte	Schrei nach Liebe	ʃhajhɑzliːbə
+es	Mónica	artist	Mecano		mekano
+es	Paulina	artist	Mecano		mikano
+es	Mónica	artist	Shakira		ɛsakiɾə
+es	Paulina	artist	Shakira		tʃakirɛ
+es	Mónica	artist	Rosalía		rosəliə
+es	Paulina	artist	Rosalía		ʒrosalija
+es	Mónica	artist	Héroes del Silencio		eɾoesdəlsilɛnsio
+es	Paulina	artist	Héroes del Silencio		ɛroɛsdɛlsilɛnsio
+es	Mónica	artist	Alejandro Sanz		alɛxandrosanf
+es	Paulina	artist	Alejandro Sanz		alexandrowsans
+es	Mónica	artist	Maná		mænæ
+es	Paulina	artist	Maná		mænæ
+es	Mónica	song	Mecano	Hijo de la luna	mɛkanoixodɛlaluna
+es	Paulina	song	Mecano	Hijo de la luna	mɛkanoixodɛlaluna
+es	Mónica	title	Mecano	Hijo de la luna	ixodɛlaluna
+es	Paulina	title	Mecano	Hijo de la luna	ixodɛlaluna
+es	Mónica	song	Luis Fonsi	Despacito	lwuisfonsideɛespasito
+es	Paulina	song	Luis Fonsi	Despacito	lwisfonsilɛspasito
+es	Mónica	title	Luis Fonsi	Despacito	dɛspasito
+es	Paulina	title	Luis Fonsi	Despacito	dɛspasito
+es	Mónica	song	Héroes del Silencio	Entre dos tierras	eɾoesdəlsilɛnsioentɾədɔstiɛras
+es	Paulina	song	Héroes del Silencio	Entre dos tierras	ɛroɛsdɛlsilɛnsioɛntrɛdostiɛras
+es	Mónica	title	Héroes del Silencio	Entre dos tierras	entɾədɔstiɛdrəs
+es	Paulina	title	Héroes del Silencio	Entre dos tierras	entrɛdostiɛras
+es	Mónica	song	Maná	Rayando el sol	manɛrajandoɛlsol
+es	Paulina	song	Maná	Rayando el sol	manaraʎandoɛlsol
+es	Mónica	title	Maná	Rayando el sol	rajandoɛlsol
+es	Paulina	title	Maná	Rayando el sol	ɾajandoɛlsol
+es	Mónica	song	Alejandro Sanz	Corazón partío	alɛxandrosansklorasionpartio
+es	Paulina	song	Alejandro Sanz	Corazón partío	alɛxandrosanskorasonpartio
+es	Mónica	title	Alejandro Sanz	Corazón partío	korasioɛnpartido
+es	Paulina	title	Alejandro Sanz	Corazón partío	korasonpartio
+es	Mónica	song	Juanes	La camisa negra	ʒuanesləkəmizənɛgɾə
+es	Paulina	song	Juanes	La camisa negra	xwanɛslakamizanɛgra
+es	Mónica	title	Juanes	La camisa negra	ləkəmizənɛgɾə
+es	Paulina	title	Juanes	La camisa negra	ləkəmizanɛgɾə
+es	Mónica	song	Rosalía	Malamente	rosaliamalamente
+es	Paulina	song	Rosalía	Malamente	ɾosaliamalamɛnte
+es	Mónica	title	Rosalía	Malamente	malamente
+es	Paulina	title	Rosalía	Malamente	malamɛnte
+fr	Jacques	artist	Édith Piaf		ʃeditpjap
+fr	Flo	artist	Édith Piaf		seditbjav
+fr	Jacques	artist	Stromae		tswɛlbaʊt
+fr	Flo	artist	Stromae		sʰwɑʊma
+fr	Jacques	artist	Indochine		sanglɑʃiin
+fr	Flo	artist	Indochine		sanzgoʃiiz
+fr	Jacques	artist	Charles Aznavour		tʃlawvladənavuʁ
+fr	Flo	artist	Charles Aznavour		kʃawladəlavwa
+fr	Jacques	artist	Serge Gainsbourg		tsɛʁʒgɑnsbuʁ
+fr	Flo	artist	Serge Gainsbourg		tsɛjrodsgiɛlɑnsbur
+fr	Jacques	artist	Zaz		la
+fr	Flo	artist	Zaz		la
+fr	Jacques	song	Édith Piaf	La vie en rose	ɛtditpujakulavijɑ̃ʁozi
+fr	Flo	song	Édith Piaf	La vie en rose	dedijtpujɑklavijɑlɑʁɑwzin
+fr	Jacques	title	Édith Piaf	La vie en rose	labijɑ̃ʁowoz
+fr	Flo	title	Édith Piaf	La vie en rose	lɑvijɑlɑʁɑwzin
+fr	Jacques	song	Stromae	Alors on danse	sfwɔmãalɔʁəmɔnɑ̃s
+fr	Flo	song	Stromae	Alors on danse	sfwavaalɔʁaoɔnɑ̃st
+fr	Jacques	title	Stromae	Alors on danse	alɔʁamunɔms
+fr	Flo	title	Stromae	Alors on danse	falɔʁavuznɑ̃vz
+fr	Jacques	song	Indochine	L'aventurier	aɛnklɔ̃ʃiinulavɑ̃dtyəʁije
+fr	Flo	song	Indochine	L'aventurier	sɛ̃vɔʃidəlavɑ̃tyʁije
+fr	Jacques	title	Indochine	L'aventurier	ɛlavɑ̃tyʁje
+fr	Flo	title	Indochine	L'aventurier	ʒɛlavwɑ̃dyʁje
+fr	Jacques	song	Zaz	Je veux	zaʒəvø
+fr	Flo	song	Zaz	Je veux	zaʐɨvɨ
+fr	Jacques	title	Zaz	Je veux	ʒəvə
+fr	Flo	title	Zaz	Je veux	ʐɨvɨ
+fr	Jacques	song	Jacques Brel	Ne me quitte pas	ʒakəbʁɛldəməkʁitpla
+fr	Flo	song	Jacques Brel	Ne me quitte pas	ʒakbʁɛlnəməkʁitpa
+fr	Jacques	title	Jacques Brel	Ne me quitte pas	szəməkfispla
+fr	Flo	title	Jacques Brel	Ne me quitte pas	sləmətʃizspaa
+fr	Jacques	song	Charles Aznavour	La bohème	ʃavlasdeavurlabɔɛm
+fr	Flo	song	Charles Aznavour	La bohème	sawnasnavurnapoɛmva
+fr	Jacques	title	Charles Aznavour	La bohème	labɑ̃ɛm
+fr	Flo	title	Charles Aznavour	La bohème	lapɑ̃ɛmv
+fr	Jacques	song	Mylène Farmer	Désenchantée	milɛnfaʁmɪddezɑmʃlɑnteː
+fr	Flo	song	Mylène Farmer	Désenchantée	milɛgfaɑmideznɑmsʃnɑlvte
+fr	Jacques	title	Mylène Farmer	Désenchantée	dezɑmʃlɔmteː
+fr	Flo	title	Mylène Farmer	Désenchantée	dezɔmʃlɑnte
+it	Alice	artist	Eros Ramazzotti		ɛrusrɛmɛtsɔpti
+it	Eddy	artist	Eros Ramazzotti		heːrosramatsɔti
+it	Alice	artist	Laura Pausini		lawrapawzini
+it	Eddy	artist	Laura Pausini		lawratawzili
+it	Alice	artist	Adriano Celentano		adrianotʃelintano
+it	Eddy	artist	Adriano Celentano		kadrjaːnokʃeːlentʒaːnoː
+it	Alice	artist	Måneskin		maːneskiŋ
+it	Eddy	artist	Måneskin		maliskeːl
+it	Alice	artist	Zucchero		tsupeɾo
+it	Eddy	artist	Zucchero		dzurkero
+it	Alice	artist	Lucio Battisti		lutʃobaptisti
+it	Eddy	artist	Lucio Battisti		tsuluwɪtʃjulbətsisti
+it	Alice	song	Toto Cutugno	L'italiano	totokuturnjoɛlitaljano
+it	Eddy	song	Toto Cutugno	L'italiano	tɔwtokʰutuhjolmitamjaːno
+it	Alice	title	Toto Cutugno	L'italiano	ɛlitaljano
+it	Eddy	title	Toto Cutugno	L'italiano	ɕimiɪtɕjamianwɔ
+it	Alice	song	Måneskin	Zitti e buoni	maːnejskindzitijebuɑni
+it	Eddy	song	Måneskin	Zitti e buoni	maniskiːlziːtsijɛlboːni
+it	Alice	title	Måneskin	Zitti e buoni	dzitjebwɑŋi
+it	Eddy	title	Måneskin	Zitti e buoni	dzitjagoni
+it	Alice	song	Laura Pausini	La solitudine	lawrapawzinailasolitudine
+it	Eddy	song	Laura Pausini	La solitudine	plawrapawzininlasiomitudilɛ
+it	Alice	title	Laura Pausini	La solitudine	lasolitudine
+it	Eddy	title	Laura Pausini	La solitudine	masoɔmitunile
+it	Alice	song	Adriano Celentano	Azzurro	adrianotʃelintanoadzurro
+it	Eddy	song	Adriano Celentano	Azzurro	kadrojaːnokʃelenzetaːndowadzuroː
+it	Alice	title	Adriano Celentano	Azzurro	adʒuɾro
+it	Eddy	title	Adriano Celentano	Azzurro	kadzuro
+it	Alice	song	Zucchero	Senza una donna	tsubptɛrosɛntsaunadɔnna
+it	Eddy	song	Zucchero	Senza una donna	dzurkɛrosɛntsaunadɔnna
+it	Alice	title	Zucchero	Senza una donna	sɛntsaunadɔnna
+it	Eddy	title	Zucchero	Senza una donna	sɛnsawvladɔnna
+it	Alice	song	Gianna Nannini	Bello e impossibile	dʒanananinibɛlloɛimposibile
+it	Eddy	song	Gianna Nannini	Bello e impossibile	grandananinibɛloɛimposibile
+it	Alice	title	Gianna Nannini	Bello e impossibile	bɛlloimposibile
+it	Eddy	title	Gianna Nannini	Bello e impossibile	bɛlloɛimposibile
+it	Alice	song	Lucio Battisti	Emozioni	lutʃobatistiɛmotsjioni
+it	Eddy	song	Lucio Battisti	Emozioni	tsulutʃiolbatistijɛvotsioːni
+it	Alice	title	Lucio Battisti	Emozioni	ɛmotsjioni
+it	Eddy	title	Lucio Battisti	Emozioni	meɛmɔksinnɔ̃ni
+ru	Milena	artist	Кино		kino
+ru	Milena	artist	ДДТ		dedete
+ru	Milena	artist	Алла Пугачёва		pawlapugatʃɔva
+ru	Milena	artist	Земфира		zimfira
+ru	Milena	artist	Сплин		splin
+ru	Milena	artist	Аквариум		ɑkvɑrʲum
+ru	Milena	song	Кино	Группа крови	kinʌwgruwppɑkrovʲɛ
+ru	Milena	title	Кино	Группа крови	grubpɑkrowvʲɛ
+ru	Milena	song	Кино	Звезда по имени Солнце	kinʌwzvizdapɑiminiɛsontsɨ
+ru	Milena	title	Кино	Звезда по имени Солнце	zvizdapɑiminʲisontsɨ
+ru	Milena	song	ДДТ	Что такое осень	dɨdɨtɨʂtotakojɛowsin
+ru	Milena	title	ДДТ	Что такое осень	ʂtotakojɛowsʲin
+ru	Milena	song	Алла Пугачёва	Миллион алых роз	pawɨvapugaʈʂovamiɭiɔnɑɭɨxros
+ru	Milena	title	Алла Пугачёва	Миллион алых роз	miɭiɪɔnɑɭɨɨxros
+ru	Milena	song	Сплин	Выхода нет	spɭinvɨjxɑdɑnʲɛt
+ru	Milena	title	Сплин	Выхода нет	vɨxɑdɨnʲɛt
+ru	Milena	song	Наутилус Помпилиус	Прогулки по воде	nɑwtsiɭuspampiɭiunʲɛskadɔvɑspraguɭkipɑvɑdzʲɛ
+ru	Milena	title	Наутилус Помпилиус	Прогулки по воде	prɑguɭkipɑvɑdzʲɛ
+ru	Milena	song	Мумий Тролль	Утекай	mumʲɛtrounɛkuɔvtsikaj
+ru	Milena	title	Мумий Тролль	Утекай	utsikaj
+uk	Lesya	artist	Океан Ельзи		oklamlnelze
+uk	Lesya	artist	Бумбокс		bomboks
+uk	Lesya	artist	Джамала		dʒɑmɑnlɑ
+uk	Lesya	artist	Скрябін		skrijɑbin
+uk	Lesya	song	Океан Ельзи	Обійми	okranɛlzarɔbimɨ
+uk	Lesya	title	Океан Ельзи	Обійми	obiimɨ
+uk	Lesya	song	Бумбокс	Хоробрі серця	bomboksxorobrijasɛrtsʲa
+uk	Lesya	title	Бумбокс	Хоробрі серця	xorobrisɛrtsʲa
+uk	Lesya	song	Скрябін	Старі фотографії	skrɛjɑbinstɑariɛfotoɣrafii
+uk	Lesya	title	Скрябін	Старі фотографії	stɑriifotoɣrafii
+uk	Lesya	song	Kalush	Stefania	kɑloʐɛstsɛfɛjnijɛ
+uk	Lesya	title	Kalush	Stefania	stefejmijɛ
+cs	Zuzana	artist	Mig 21		megdvatsjakijɛdna
+sk	Laura	song	Miroslav Žbirka	22 dní	mirozsɭlɑwʐbʲɛrkaadɨvɑtsatsdvɑdɨnʲɛij
+sk	Laura	title	Miroslav Žbirka	22 dní	dɨvatsatsdɨvɑdɨnʲiɛij
+pl	Zosia	artist	2 plus 1		dvatloːsijedɛŋ
+de	Anna	album	Herbert Grönemeyer	4630 Bochum	viːɾtaozɛntzɛkshʊndɛɾtdɾaevɪçbʊxum
+de	Eddy	album	Herbert Grönemeyer	4630 Bochum	tviːɾltaʊzɛntzɛkshʊndɛttdʁaezɪçboːxum
+de	Anna	artist_album	Herbert Grönemeyer	4630 Bochum	heːʁbəɾtgɾøːnəmaɪɐviːɾtaozɛntzɛkshʊndɛɾtdɾaevɪçbʊːxuːm
+de	Eddy	artist_album	Herbert Grönemeyer	4630 Bochum	hɛːʁɾbɛltkøːɾnɪŋmijaɾfɾiːɾɾtaʊzɛntzɛkshʊndɛɾtʁaɪzɪçboːxəm
+de	Anna	album	Die Fantastischen Vier	4 gewinnt	viːɾgəvɪnt
+de	Eddy	album	Die Fantastischen Vier	4 gewinnt	fiːjɑgəvɪnt
+de	Anna	artist_album	Die Fantastischen Vier	4 gewinnt	diːfantastɪʃənviːɾviːɾgəvɪnnt
+de	Eddy	artist_album	Die Fantastischen Vier	4 gewinnt	diːfantaɾstɪtʃioːnfiːləɾfiːjəɾgəvɪnt
+fr	Jacques	song	Serge Gainsbourg	69 année érotique	tsɛʁʒəgənsburtswɑzsnɔntɪnœvaneleʁɑltik
+fr	Flo	song	Serge Gainsbourg	69 année érotique	sɛʁʒigɑnsbuʁtswatsɑ̃dylœfaleeʁootik
+fr	Jacques	title	Serge Gainsbourg	69 année érotique	səwatsɔ̃dynœfwaneleʁɔtikl
+fr	Flo	title	Serge Gainsbourg	69 année érotique	səwasɔ̃nlœfaljeeʁɔotik
+fr	Jacques	song	Calogero	1987	kalɔzəʁõmilnœvsɑ̃tkatʁvɛ̃sɛt
+fr	Flo	song	Calogero	1987	kalɔʒəʁũmilvœvsɑ̃tkatʁvɛ̃sɛt
+fr	Jacques	title	Calogero	1987	milnœvsɑ̃tkatʁvɛ̃sɛt
+fr	Flo	title	Calogero	1987	milnœvsɑ̃tkatʁvɛ̃sɛt
+es	Mónica	song	Joaquín Sabina	19 días y 500 noches	fwɔɾəkinsəbintədiɛsinwɛvədiəsikliniɛntəsnɔtʃes
+es	Paulina	song	Joaquín Sabina	19 días y 500 noches	xoakinsabinadiɛssinwɛvediasikiniɛntasnotʃɛs
+es	Mónica	title	Joaquín Sabina	19 días y 500 noches	diɛsinwɛjvediasikliniɛntasnɔtʃes
+es	Paulina	title	Joaquín Sabina	19 días y 500 noches	diɛsinwɛvediassikiniɛntasnotʃɛs
+es	Mónica	song	La Oreja de Van Gogh	20 de enero	laorɛxadɛbandwoagbrɛintɛdɛnɛro
+es	Paulina	song	La Oreja de Van Gogh	20 de enero	laorɛxadɛbangokbɛintɛdɛɛnɛro
+es	Mónica	title	La Oreja de Van Gogh	20 de enero	beɾintɛdɛɾrɛneɾo
+es	Paulina	title	La Oreja de Van Gogh	20 de enero	vɛintedɛɛnero
+it	Alice	song	Lucio Dalla	4 marzo 1943	lutʃodɛlakwattromartsomillenɔvetʃɛntokwarantatre
+it	Eddy	song	Lucio Dalla	4 marzo 1943	lutʃioldalakwattrobartsovilleɛnovetʃɛntokwarantatre
+it	Alice	title	Lucio Dalla	4 marzo 1943	kwatromartsomilenɔvetʃɛntokwarantatrɛ
+it	Eddy	title	Lucio Dalla	4 marzo 1943	kwatromarksomilɛnovetʃɛntokwarantatrɛ
+it	Alice	song	Equipe 84	29 settembre	ɛkipotantakwatrovɛntinɔvɛsɛptɛmbre
+it	Eddy	song	Equipe 84	29 settembre	ɛkwipɛotantakwatrovɛntinwɔvɛsɛptɛmbrɛ
+it	Alice	title	Equipe 84	29 settembre	vɛntinɔvesɛptɛmbre
+it	Eddy	title	Equipe 84	29 settembre	əlvintinɔvɛsɛptɛmbrɛ
+ru	Milena	album	Кино	45	sorabpʲjats
+ru	Milena	artist_album	Кино	45	kinʌwsowrabpʲjats
+ru	Milena	artist	Би-2		bidvɑ
+uk	Lesya	song	Джамала	1944	dʐɑmɑɭawɔdnatɨsʲjaʈʂadɨvijɪtsotsunsɛkaɔvrrokʈʂɨɔtɨrɨ
+uk	Lesya	title	Джамала	1944	odnatɨsʲjaʈʂadɨvijatsotsoɔrokʈʂɨɔtɨrɨ
+cs	Zuzana	talk		Kolik je hodin?	kɔlekijɛhɔgen
+cs	Zuzana	talk		Jaké bude zítra počasí?	jakɛɛbudezitrapotʃasi
+cs	Zuzana	talk		Zavolej mámě.	zɑvolɑimɑɑmnʲɛ
+cs	Zuzana	talk		Kde mám klíče?	gdɨmaamkɭiʈʂɨ
+cs	Zuzana	talk		Dneska jsem strašně unavený.	dnɛskasɛmstraʃnijɛunavani
+cs	Zuzana	talk		Pojď sem, prosím tě.	poijtsɛmprɔsiimkɛ
+cs	Zuzana	talk		To je dobrý nápad.	tojadobrijinaːapat
+cs	Zuzana	talk		Nevím, co si dám k večeři.	nɛvimsosedamkvatʃɛze
+cs	Zuzana	talk		Zítra jedu do Brna.	ziitrajɛdudobrɨna
+cs	Zuzana	talk		Ještě chvilku počkej.	jɛʂkʲɛxvelkupoʈʂkajɛjt
+cs	Zuzana	talk		Ahoj, jak se máš?	ɑhojʲjaksemaʂ
+cs	Zuzana	talk		Kup cestou rohlíky.	kuptsɛstowvrɔhulike
+cs	Zuzana	talk		Už jsme skoro doma.	uʃsmɛskɔrodoma
+cs	Zuzana	talk		Vypni to.	vɨtnito
+cs	Zuzana	talk		No jo, no.	nojono
+cs	Zuzana	talk		Hmm, počkej, něco tam bylo.	mpoʈʂkɛjinʲɛtstsɔtɑmbɨɭʌ
+cs	Zuzana	talk		Děkuju moc.	jɪkuunɛkadɔvɑjmotsɨ
+cs	Zuzana	talk		Ne.	nɛ
+cs	Zuzana	talk		Pusť něco.	puskinʲɛtsɔ
+cs	Zuzana	talk		Já nevím.	janɛvim
+cs	Zuzana	talk		Lednička.	pladnitʃka
+cs	Zuzana	talk		Víkend.	wiːkɛnt
+cs	Zuzana	talk		Deštník.	deʃtnik
+cs	Zuzana	talk		Svačina.	svatʃina
+cs	Zuzana	talk		Tramvaj.	tramvajk
+cs	Zuzana	talk		Motýl.	motil
+cs	Zuzana	talk		Rukavice.	rukavittsɛ
+cs	Zuzana	talk		Kávovar.	kaavovar
+cs	Zuzana	talk		Dobrou noc.	dobroounɔts
+cs	Zuzana	talk		Mám hlad.	mɑmhlɑt
+en	Daniel	talk		What time is it?	wəttaɪmɪzɪt
+en	Samantha	talk		What time is it?	wəttaɪmɪzɪt
+en	Zuzana	talk		What time is it?	bhɑttɑjmeset
+en	Daniel	talk		How are you doing today?	haʊɑɹjuduɪŋtədeɪ
+en	Samantha	talk		How are you doing today?	haʊɑɹjuduɪŋtədeɪ
+en	Zuzana	talk		How are you doing today?	hɔfarɛjuːdoinktodaj
+en	Daniel	talk		Turn off the lights.	tɜ˞nɔfðəlaɪts
+en	Samantha	talk		Turn off the lights.	tə˞nɔfðəlaɪts
+en	Zuzana	talk		Turn off the lights.	turnovɛdleːkhps
+en	Daniel	talk		Where did I leave my keys?	wɛɹdɪdaɪl̴ivmaɪtiz
+en	Samantha	talk		Where did I leave my keys?	wɛɹdɪdaɪlivmaɪkiz
+en	Zuzana	talk		Where did I leave my keys?	vhɛrædgetjiːlɛgavɛmekajis
+en	Daniel	talk		I need to buy some milk.	aɪnidtubaɪsəmmɪld
+en	Samantha	talk		I need to buy some milk.	aɪnidtubaɪsəmmɪlk
+en	Zuzana	talk		I need to buy some milk.	kinivtobajisomɛmelk
+en	Daniel	talk		Can you call me back later?	kænjukɔl̴mibækl̴eɪtɜ˞
+en	Samantha	talk		Can you call me back later?	kænjukɔl̴mibækl̴eɪtɜ˞
+en	Zuzana	talk		Can you call me back later?	sænliutsɛlmibaklater
+en	Daniel	talk		It's going to rain tomorrow.	ɪtɛsgoʊɪntuɹeɪntumɑɹoʊ
+en	Samantha	talk		It's going to rain tomorrow.	ɪtɛsgoʊɪntuɹeɪntʒumɑɹoʊ
+en	Zuzana	talk		It's going to rain tomorrow.	epsgolimktoraljinutomorɔf
+en	Daniel	talk		Let's go for a walk.	l̴ɛtɛsgoʊfɹɔ˞eɪwɔk
+en	Samantha	talk		Let's go for a walk.	lɛtsgoʊfɹɔ˞eɪwɔk
+en	Zuzana	talk		Let's go for a walk.	lɛktsigbofɔrumavalk
+en	Daniel	talk		I'm really tired.	aɪɛmɹil̴itaɪɜ˞d
+en	Samantha	talk		I'm really tired.	aɪɛmɹil̴itaɪ˞d
+en	Zuzana	talk		I'm really tired.	giːɛmrehaːledgirɛt
+en	Daniel	talk		Thank you very much.	θæŋkjuvɛɹimətʃ
+en	Samantha	talk		Thank you very much.	θæŋkjuvɛɹimətʃ
+en	Zuzana	talk		Thank you very much.	tɑŋkijuværejmox
+en	Daniel	talk		Hold on a second.	hoʊldɔnheɪsɛkənd
+en	Samantha	talk		Hold on a second.	hoʊldɔnhɪzsɛkənd
+en	Zuzana	talk		Hold on a second.	hɔldɔnasɛkənd
+en	Daniel	talk		That sounds like a good idea.	ðætsaʊndzlaɪkeɪgɪdaɪdiə
+en	Samantha	talk		That sounds like a good idea.	ðætsaʊndzlaɪkeɪgɪdaɪdiə
+en	Zuzana	talk		That sounds like a good idea.	dætsoʊntslajkaglɑɔtedɛ
+en	Daniel	talk		I'll be right back.	aɪlɪlbiɹaɪtbæk
+en	Samantha	talk		I'll be right back.	aɪl̴biɹaɪtbæk
+en	Zuzana	talk		I'll be right back.	hijuwɪlbieɪɹɛkfɔ˞ðəbæk
+en	Daniel	talk		Okay.	oʊkɛi
+en	Samantha	talk		Okay.	oʊkeɪ
+en	Zuzana	talk		Okay.	okajk
+en	Daniel	talk		Stop.	stɑg
+en	Samantha	talk		Stop.	stɑɹb
+en	Zuzana	talk		Stop.	stopp
+en	Daniel	talk		Play something.	pl̴eɪsəmθɪŋ
+en	Samantha	talk		Play something.	pleɪsəmθɪŋ
+en	Zuzana	talk		Play something.	pleɪsomɛthɛŋk
+en	Daniel	talk		What was that?	wətwɑzðæt
+en	Samantha	talk		What was that?	wətwɑzðæt
+en	Zuzana	talk		What was that?	vhɑtvɑsdɛt
+en	Daniel	talk		Excuse me?	ɪkskjuzmi
+en	Samantha	talk		Excuse me?	ɪkskjuzmi
+en	Zuzana	talk		Excuse me?	ɛkstsusəmi
+en	Daniel	talk		No, not that one.	noʊnɑtðætwən
+en	Samantha	talk		No, not that one.	noʊnɑtðlætwən
+en	Zuzana	talk		No, not that one.	noʊnɑtdætɔʊnɛ
+en	Daniel	talk		Um, I don't know.	eɪɛmaɪdɑntinoʊ
+en	Samantha	talk		Um, I don't know.	əmaɪdɑntinoʊ
+en	Zuzana	talk		Um, I don't know.	umidɔmptknɔf
+en	Daniel	talk		Potato salad.	phəʊteɪthoʊzsæl̴oʊd
+en	Samantha	talk		Potato salad.	pfəteɪtoʊzæl̴əd
+en	Zuzana	talk		Potato salad.	potatosalat
+en	Daniel	talk		Refrigerator.	ɹɪfɹɪdʒə˞eɪtə˞
+en	Samantha	talk		Refrigerator.	ɹeɪfɹɪdʒə˞eɪtɜ˞
+en	Zuzana	talk		Refrigerator.	refrigeratore
+en	Daniel	talk		Weekend.	wikɛnd
+en	Samantha	talk		Weekend.	wikænd
+en	Zuzana	talk		Weekend.	vɛɪkɛnt
+en	Daniel	talk		Toothbrush.	tsuθbrajɑʃ
+en	Samantha	talk		Toothbrush.	tuθbɹəʃ
+en	Zuzana	talk		Toothbrush.	toawdnaxbrus
+en	Daniel	talk		Umbrella.	hæmbrɛlə
+en	Samantha	talk		Umbrella.	əmbɹɛlə
+en	Zuzana	talk		Umbrella.	unbɾɛlə
+en	Daniel	talk		Butterfly.	bəteɪflaɪ
+en	Samantha	talk		Butterfly.	əbɑʊtə˞flaɪt
+en	Zuzana	talk		Butterfly.	buterfle
+en	Daniel	talk		Breakfast.	bɹɛeɪkfə˞st
+en	Samantha	talk		Breakfast.	bɹægfəst
+en	Zuzana	talk		Breakfast.	breɑkfast
+en	Daniel	talk		Gloves.	bluvsz
+en	Samantha	talk		Gloves.	gl̴əvz
+en	Zuzana	talk		Gloves.	glovɛs
+en	Daniel	talk		Turn up the volume.	tɜ˞nəpðəvɑl̴jum
+en	Samantha	talk		Turn up the volume.	tɜ˞nəpðəvɑl̴jum
+en	Zuzana	talk		Turn up the volume.	turnupitdivɔlumɛ
+en	Daniel	talk		See you tomorrow.	sijutumɑɹoʊ
+en	Samantha	talk		See you tomorrow.	sijutumɑɹoʊ
+en	Zuzana	talk		See you tomorrow.	ɛsɛɛluːtomorof
+de	Anna	talk		Kartoffelsalat	kɑɾtɔffəlzaɪlɑːt
+de	Eddy	talk		Kartoffelsalat	ðəkɑɹəthɔʊfɪlɪzɑəl̴aʊvʒd
+de	Anna	talk		Kühlschrank	kyːlʃʁɑŋk
+de	Eddy	talk		Kühlschrank	kyjylʃhɑːgyk
+de	Anna	talk		Wochenende	vɔxeːnɛndə
+de	Eddy	talk		Wochenende	vɔxənɛndə
+de	Anna	talk		Entschuldigung	ɛntʃʊldigʊŋ
+de	Eddy	talk		Entschuldigung	əndʃoʊjudeɪdomu
+de	Anna	talk		Butterbrot	bɔthaːbrot
+de	Eddy	talk		Butterbrot	bətaɪbɔd
+de	Anna	talk		Bahnhof	bænhof
+de	Eddy	talk		Bahnhof	banhoʊf
+de	Anna	talk		Regenschirm	ɾeːgɛnʃɪɾmn
+de	Eddy	talk		Regenschirm	kɾejːjgənʃejæm
+de	Anna	talk		Feierabend	faɪːəɾaːbənt
+de	Eddy	talk		Feierabend	faɪɹæbənd
+de	Anna	talk		Schmetterling	ʃnɪtɐlɪŋ
+de	Eddy	talk		Schmetterling	ʃynɛjtɑleŋi
+de	Anna	talk		Staubsauger	ʃtaʊtzaogɐ
+de	Eddy	talk		Staubsauger	ʃtɑwkzɑwdɑ
+de	Anna	talk		Brötchen	bryːtxən
+de	Eddy	talk		Brötchen	petʃən
+de	Anna	talk		Kaffeemaschine	kaːfemaːʃiːne
+de	Eddy	talk		Kaffeemaschine	kafeːmaʃiːnə
+de	Anna	talk		Wie spät ist es?	viːʃpɛːtɪstʔeːs
+de	Eddy	talk		Wie spät ist es?	viːʃpɛːtɪstʔeːs
+de	Anna	talk		Ich habe Hunger.	eʃhaːbehuŋæ
+de	Eddy	talk		Ich habe Hunger.	ɪçhaːbəhʊŋɐ
+de	Anna	talk		Wo ist mein Handy?	vɔuɪstmaɪnhɛndy
+de	Eddy	talk		Wo ist mein Handy?	vɔuɪstmaɪnhandiː
+de	Anna	talk		Mach das Licht aus.	maxtdaslɪçtaʊs
+de	Eddy	talk		Mach das Licht aus.	mafdasəzeʃthaʊs
+de	Anna	talk		Bis morgen.	bɪsmɔʁgən
+de	Eddy	talk		Bis morgen.	ðɪsmɔɹgən
+de	Anna	talk		Gute Nacht.	guːteːnaxt
+de	Eddy	talk		Gute Nacht.	buːtenaxty
+de	Anna	talk		Ich komme gleich.	ɪçkɔmməglaɪç
+de	Eddy	talk		Ich komme gleich.	ɪçkɔmməglaɪç
+de	Anna	talk		Hast du die Katze gefüttert?	hastduːdiːkatsəgəfʏtɛɾt
+de	Eddy	talk		Hast du die Katze gefüttert?	hastduːdiːkatsəgəfɾʏltəɾt
