@@ -173,6 +173,16 @@ impl Runtime {
     /// Once per pass of the main loop: loads or unloads the recognizer, keeps the index, collects
     /// answers.
     pub(crate) fn voice_tick(&mut self) {
+        // A notice shown here ("No match.", a failure) comes with no input that draws it: with no
+        // music to resume it stayed unseen until it expired.
+        let shown = self.ui.notice_until;
+        self.voice_steps();
+        if self.ui.notice_until != shown {
+            self.dirty.mark_render();
+        }
+    }
+
+    fn voice_steps(&mut self) {
         self.voice_model_tick();
         self.voice_choices_tick();
         let want = self.model.settings.voice_search;
