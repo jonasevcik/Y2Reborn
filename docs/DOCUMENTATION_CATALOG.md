@@ -121,6 +121,7 @@ Indexed pages: **66**. Explicit historical/contract scope notices:
 | [Reborn UI v1 font](../assets/fonts/README.md) | Source asset reference |
 | [Pixelify Sans (Bunny Bow skin font)](../assets/fonts/pixelify/README.md) | Source asset reference |
 | [Reborn Simple icon atlas](../assets/icons/README.md) | Source asset reference |
+| [Voice Search: where the sounds of names come from](../assets/voice/SOURCES.md) | Source asset reference |
 
 ## Platform 1.0 integration source and evidence
 
