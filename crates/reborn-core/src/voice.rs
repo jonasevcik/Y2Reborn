@@ -10,7 +10,7 @@
 //! common. The longest common subsequence is found with the bit-parallel method (one machine
 //! word holds 64 positions of the heard sounds), so a 120 000-song library is searched in a
 //! fraction of a second on the player.
-use crate::voice_sounds::{fold, Lang, Reader, Reading, Words};
+use crate::voice_sounds::{fold, language_of, Lang, Reader, Reading, Words};
 use crate::Track;
 use std::collections::{HashMap, HashSet};
 
@@ -897,16 +897,31 @@ impl Builder {
 
     fn finish(mut self, songs: &[&Song], reader: &mut Reader) -> Index {
         let mut b = Entries::default();
+        // The language each artist's names give away together, for the names that do not tell it
+        // on their own ("1984").
+        let artist_lang: Vec<Option<Lang>> = self
+            .artists
+            .iter()
+            .map(|group| {
+                let own = group.songs.iter().map(|&s| songs[s as usize]);
+                language_of(
+                    std::iter::once(group.name.as_str())
+                        .chain(own.flat_map(|s| [s.title.as_str(), s.album.as_str()])),
+                )
+            })
+            .collect();
+        let lang_of_song = |position: usize| artist_lang[self.song_artist[position] as usize];
         // Songs: "artist title", once for each artist and title as said.
         let mut seen: HashSet<(String, String)> = HashSet::new();
         for (position, song) in songs.iter().enumerate() {
-            let title = reader.readings(&song.title);
+            let lang = lang_of_song(position);
+            let title = reader.readings_as(&song.title, lang);
             let at = u32::try_from(position).unwrap_or(u32::MAX);
             for name in &self.song_names[position] {
                 if !seen.insert((normalize(name), normalize(&song.title))) {
                     continue;
                 }
-                let artist = reader.readings(name);
+                let artist = reader.readings_as(name, lang);
                 let both = if artist.is_empty() {
                     title.iter().map(|r| r.sounds.clone()).collect()
                 } else {
@@ -923,7 +938,8 @@ impl Builder {
                 continue;
             };
             debug_assert!(!key.is_empty());
-            for r in reader.readings(&songs[first as usize].title) {
+            let lang = lang_of_song(first as usize);
+            for r in reader.readings_as(&songs[first as usize].title, lang) {
                 b.push(&r.sounds, Kind::Title, group);
             }
         }
@@ -931,7 +947,8 @@ impl Builder {
             if key.is_empty() {
                 continue;
             }
-            for r in reader.readings(&self.artists[group as usize].name) {
+            let lang = artist_lang[group as usize];
+            for r in reader.readings_as(&self.artists[group as usize].name, lang) {
                 b.push(&r.sounds, Kind::Artist, group);
             }
         }
@@ -944,11 +961,23 @@ impl Builder {
                 continue;
             }
             let group = u32::try_from(group).unwrap_or(u32::MAX);
-            let name = reader.readings(&album.name);
+            // The album artist's language; for an album of many artists, its own names'.
+            let lang = match self.artist_of.get(&normalize(&album.shown_artist)) {
+                Some(&artist) => artist_lang[artist as usize],
+                None => language_of(
+                    std::iter::once(album.name.as_str()).chain(
+                        album
+                            .songs
+                            .iter()
+                            .map(|&s| songs[s as usize].title.as_str()),
+                    ),
+                ),
+            };
+            let name = reader.readings_as(&album.name, lang);
             for r in &name {
                 b.push(&r.sounds, Kind::Album, group);
             }
-            for sounds in pairs(&reader.readings(&album.shown_artist), &name) {
+            for sounds in pairs(&reader.readings_as(&album.shown_artist, lang), &name) {
                 b.push(&sounds, Kind::Album, group);
             }
         }
