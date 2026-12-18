@@ -2,7 +2,8 @@
 //!
 //! While the button is held the microphone records (`reborn_platform::voice`), the music is
 //! paused (the speaker is next to the microphone, and FM radio's capture would keep the
-//! microphone busy). On release the recording is cut to the speech (`reborn_core::voice_audio`),
+//! microphone busy). A short sound says it listens, for the screen that is off; the recording
+//! leaves it out. On release the recording is cut to the speech (`reborn_core::voice_audio`),
 //! handed to the speech recognizer that stays loaded in the background
 //! (`reborn_platform::voice`), and what it heard is matched with the library
 //! (`reborn_core::voice`). A sure hit plays; an unsure one is a short list; nothing resumes the
@@ -11,6 +12,7 @@
 //! Neither the speech model nor the recognizer program is part of the image. What is missing is
 //! downloaded once when Voice Search is turned on, and the recognizer is loaded only while the
 //! setting is on.
+use crate::playback::Sound;
 use crate::*;
 use reborn_core::voice::{Choice, Index, Outcome, Pick, Queue, Song};
 use reborn_core::voice_audio;
@@ -87,6 +89,8 @@ pub(crate) struct Controller {
     model_checked: bool,
     /// When the recognizer was asked, and how long the clip was (ms): for the log.
     asked_at: Option<(Instant, u64)>,
+    /// The listening sound of this hold plays on the speaker, next to the microphone.
+    sound_on_speaker: bool,
 }
 
 impl Default for Controller {
@@ -110,6 +114,7 @@ impl Default for Controller {
             canceling: false,
             model_checked: false,
             asked_at: None,
+            sound_on_speaker: false,
         }
     }
 }
@@ -520,6 +525,8 @@ impl Runtime {
                     resume,
                     blind,
                 };
+                // Speak now: heard with the screen off too.
+                self.voice.sound_on_speaker = self.cue(Sound::Listening) && self.speaker_route();
                 self.ui.flash("Listening...");
                 self.dirty.mark_render();
             }
@@ -538,6 +545,7 @@ impl Runtime {
         }
         let Phase::Listening {
             recorder,
+            started,
             resume,
             blind,
             ..
@@ -545,7 +553,8 @@ impl Runtime {
         else {
             return;
         };
-        match recorder.map(Recorder::finish) {
+        let sound_until = self.voice_sound_until(started);
+        match recorder.map(|r| r.finish(sound_until)) {
             Some(recorded) => self.voice_recorded(recorded, resume, blind),
             // Still waiting for a busy microphone: nothing was recorded.
             None => self.voice_recorded(Err(MicError::Busy), resume, blind),
@@ -556,7 +565,10 @@ impl Runtime {
     fn voice_recorded(&mut self, recorded: Result<Vec<i16>, MicError>, resume: bool, blind: bool) {
         match recorded {
             Ok(samples) => self.voice_search(samples, resume, blind),
-            Err(MicError::TooShort) => self.voice_done_resuming("Nothing heard.", resume),
+            Err(MicError::TooShort) => {
+                self.log_voice("too_short", json!({}));
+                self.voice_done_resuming("Nothing heard.", resume);
+            }
             Err(e) => {
                 self.voice_mic_failed(&e);
                 self.voice_resume(resume);
@@ -600,7 +612,7 @@ impl Runtime {
         let Some(recorder) = recorder else {
             return;
         };
-        match recorder.finish() {
+        match recorder.finish(self.voice_sound_until(started)) {
             // The radio's capture is still closing: again in a moment, still holding.
             Err(MicError::Busy) if started.elapsed() < BUSY_RETRY => {
                 self.voice.phase = Phase::Listening {
@@ -645,6 +657,26 @@ impl Runtime {
         }
     }
 
+    /// Until when the microphone may have recorded the listening sound of the hold that began at
+    /// `started` (an earlier hold's sound is over by then). Only one on the speaker: headphones
+    /// keep it from the microphone, and cutting it there would only lose the start of what was
+    /// said.
+    fn voice_sound_until(&self, started: Instant) -> Option<Instant> {
+        let until = (self.playback.listening_sound())
+            .map(|sound| sound.heard_until(Instant::now()))
+            .filter(|until| *until > started);
+        let speaker = self.voice.sound_on_speaker;
+        self.log_voice(
+            "listening_ended",
+            json!({
+                "held_ms": started.elapsed().as_millis(),
+                "sound_until_ms": until.map(|until| until.duration_since(started).as_millis()),
+                "speaker": speaker,
+            }),
+        );
+        until.filter(|_| speaker)
+    }
+
     fn voice_mic_failed(&mut self, error: &MicError) {
         self.log_voice("microphone_failed", json!({"error": format!("{error:?}")}));
         self.ui.flash("No microphone.");
@@ -652,7 +684,9 @@ impl Runtime {
 
     /// Cuts the recording to the speech and asks the recognizer.
     fn voice_search(&mut self, samples: Vec<i16>, resume: bool, blind: bool) {
+        let kept_ms = samples.len() as u64 * 1000 / u64::from(voice_audio::SAMPLE_RATE);
         let Some(clip) = voice_audio::prepare(samples) else {
+            self.log_voice("no_speech", json!({ "kept_ms": kept_ms }));
             self.voice_done_resuming("Nothing heard.", resume);
             return;
         };
