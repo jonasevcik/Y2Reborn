@@ -1,5 +1,5 @@
 //! The sink thread ("audio"): opens, keeps and switches the sink and writes the PCM it is sent, with volume, balance, hold and the level meter.
-use super::click::{Click, CLICK_KEEP, LINGER};
+use super::click::{Click, ListeningSound, Sound, CLICK_KEEP, LINGER};
 use super::*;
 use std::ops::ControlFlow;
 
@@ -15,9 +15,12 @@ pub(super) struct SinkWorker {
     pub(super) sink_volume: Arc<AtomicU8>,
     pub(super) sink_balance: Arc<AtomicI8>,
     pub(super) sink_hold: Arc<AtomicBool>,
-    /// A wheel click was asked for (#67), and the wired sink it may open (#77).
-    pub(super) sink_click: Arc<AtomicBool>,
+    /// A wheel click (#67) or the listening sound was asked for (`Sound` as a number, 0: none),
+    /// and the wired sink it may open (#77).
+    pub(super) sink_click: Arc<AtomicU8>,
     pub(super) sink_click_spec: Arc<Mutex<Option<SinkSpec>>>,
+    /// When the listening sound ends, once its last frame went out.
+    pub(super) sink_listening: Arc<Mutex<Option<ListeningSound>>>,
     pub(super) audio_state: Arc<Mutex<serde_json::Value>>,
     pub(super) meter: crate::meter::Meter,
     pub(super) factory: SinkFactory,
@@ -98,7 +101,7 @@ impl SinkWorker {
                     st.pending = None;
                     st.held = false;
                     st.forget_clicks();
-                    self.sink_click.store(false, Ordering::Relaxed);
+                    self.sink_click.store(0, Ordering::Relaxed);
                     st.generation = g;
                     st.correlation = id;
                     // An unfinished fade carries over (Next, a seek or another
@@ -307,7 +310,7 @@ impl SinkWorker {
             self.click_while_idle(st);
         } else {
             // The wheel clicks only while no music plays (#77).
-            self.sink_click.store(false, Ordering::Relaxed);
+            self.sink_click.store(0, Ordering::Relaxed);
         }
         ControlFlow::Continue(())
     }
@@ -531,9 +534,9 @@ impl SinkWorker {
         }
     }
 
-    /// Whether a wheel click is due: asked for, and the open sink `wired` (#67).
-    fn take_click(&self, wired: bool) -> bool {
-        self.sink_click.swap(false, Ordering::AcqRel) && wired
+    /// The click or listening sound due: asked for, and the open sink `wired` (#67).
+    fn take_click(&self, wired: bool) -> Option<Sound> {
+        Sound::from_u8(self.sink_click.swap(0, Ordering::AcqRel)).filter(|_| wired)
     }
 
     /// Paused in place: a wheel click plays over silence, and `LINGER` after the last click the
@@ -546,13 +549,13 @@ impl SinkWorker {
         let was_stopped = st.clicking.is_none();
         let wired = st.wired();
         let Some(s) = &mut st.sink else { return };
-        if self.take_click(wired) {
+        if let Some(sound) = self.take_click(wired) {
             if was_stopped && s.delay() > 0 {
                 // The paused music is still playing out: click once it has.
-                self.sink_click.store(true, Ordering::Relaxed);
+                self.sink_click.fetch_max(sound as u8, Ordering::Relaxed);
                 return;
             }
-            st.click.start(st.rate);
+            st.click.start(st.rate, sound);
             st.clicking = Some(Instant::now());
         }
         let Some(since) = st.clicking else { return };
@@ -563,7 +566,7 @@ impl SinkWorker {
                 .and_then(|()| click_over_silence(s.as_mut(), &mut st.click, st.sink_format, gain))
         } else {
             st.clicking = None;
-            s.pause(true)
+            s.pause(true).map(|()| None)
         };
         self.click_result(st, result);
     }
@@ -578,7 +581,7 @@ impl SinkWorker {
             .lock()
             .ok()
             .and_then(|mut spec| spec.take());
-        if self.sink_click.swap(false, Ordering::AcqRel) {
+        if let Some(sound) = Sound::from_u8(self.sink_click.swap(0, Ordering::AcqRel)) {
             if let Some(spec) = wanted {
                 self.keep_for_clicks(st, spec);
             }
@@ -592,7 +595,7 @@ impl SinkWorker {
             };
             let now = Instant::now();
             k.until = k.until.max(now + CLICK_KEEP);
-            st.click.start(k.spec.rate);
+            st.click.start(k.spec.rate, sound);
             st.clicking = Some(now);
         }
         let Some(since) = st.clicking else { return };
@@ -605,7 +608,7 @@ impl SinkWorker {
             click_over_silence(k.sink.as_mut(), &mut st.click, k.spec.format, gain)
         } else {
             st.clicking = None;
-            k.sink.discard()
+            k.sink.discard().map(|()| None)
         };
         self.click_result(st, result);
     }
@@ -656,7 +659,13 @@ impl SinkWorker {
         }
     }
 
-    fn click_result(&self, st: &mut Playing, result: Result<(), String>) {
+    /// What came of writing a click: a listening sound that went out whole says when it ends.
+    fn click_result(&self, st: &mut Playing, result: Result<Option<Instant>, String>) {
+        if let Ok(Some(ends)) = result {
+            if let Ok(mut listening) = self.sink_listening.lock() {
+                *listening = Some(ListeningSound::Ends(ends));
+            }
+        }
         if let Err(e) = result {
             st.clicking = None;
             self.al.emit(
@@ -751,9 +760,6 @@ pub(super) fn top_up_silence(sink: &mut dyn AudioSink, format: PcmFormat, rate: 
     written
 }
 
-/// Silence with the click in it, enough that a paused stream that clicked keeps playing: about
-/// 46 ms queued (a click waits at most that long; 35 ms underran on a busy pass), from 256-frame
-/// pieces.
 /// Where the listener is: the block's start, plus its frames written, less the output's delay, in
 /// source time (× speed, per mille). The delay reaches back before the block when it is longer than
 /// what of the block went out: on Bluetooth (BlueALSA's buffer, encoder and the headphones' own
@@ -764,15 +770,20 @@ pub(super) fn heard_ms(block_ms: u64, written: u64, delay: u64, tempo: u64, rate
     (block_ms + written * tempo / rate).saturating_sub(delay * tempo / rate)
 }
 
+/// Silence with the click in it, enough that a paused stream that clicked keeps playing: about
+/// 46 ms queued (a click waits at most that long; 35 ms underran on a busy pass), from 256-frame
+/// pieces. When the last of a listening sound went out: when it will have been heard, which is
+/// after what is queued in the output.
 fn click_over_silence(
     sink: &mut dyn AudioSink,
     click: &mut Click,
     format: PcmFormat,
     gain: f64,
-) -> Result<(), String> {
+) -> Result<Option<Instant>, String> {
     const CHUNK: usize = 256;
     const QUEUED: u64 = 2048;
     let mut pcm = vec![0; CHUNK * format.bytes_per_frame()];
+    let mut ends = None;
     for _ in 0..QUEUED as usize / CHUNK {
         if sink.delay() >= QUEUED {
             break;
@@ -780,12 +791,15 @@ fn click_over_silence(
         pcm.fill(0);
         click.mix(&mut pcm, format, gain);
         let n = sink.write(&pcm)?;
-        click.advance(n);
+        if click.advance(n) {
+            let queued = sink.delay() * 1_000_000 / u64::from(click.rate().max(1));
+            ends = Some(Instant::now() + Duration::from_micros(queued));
+        }
         if n < CHUNK {
             break;
         }
     }
-    Ok(())
+    Ok(ends)
 }
 
 /// The playing stream as the sink thread keeps it from one pass to the next. Declared in reverse: the

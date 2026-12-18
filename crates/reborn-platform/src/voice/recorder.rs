@@ -11,11 +11,14 @@ use std::{
     io::Read,
     process::{Child, Command, Stdio},
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 const PROGRAM: &str = "arecord";
 /// The microphone of the Y2Audio card (`hw:0,3`, "Y2 Mic Capture").
 const DEVICE: &str = "hw:Y2Audio,3";
+/// Cut after the end of the listening sound as well: its echo in the room.
+const AFTER_SOUND: Duration = Duration::from_millis(50);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum MicError {
@@ -28,6 +31,8 @@ pub enum MicError {
 }
 
 pub struct Recorder {
+    /// Just before the recorder program started: its first sample is a little later.
+    started: Instant,
     child: Child,
     pcm: Option<JoinHandle<Vec<u8>>>,
     errors: Option<JoinHandle<String>>,
@@ -41,6 +46,7 @@ impl Recorder {
 
     /// Starts recording with `program` from `device`; it ends by itself after `MAX_SECONDS`.
     pub fn start(program: &str, device: &str) -> Result<Self, MicError> {
+        let started = Instant::now();
         let mut child = Command::new(program)
             .args([
                 "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-c", "1", "-r",
@@ -74,6 +80,7 @@ impl Recorder {
             });
         match (pcm, errors) {
             (Ok(pcm), Ok(errors)) => Ok(Recorder {
+                started,
                 child,
                 pcm: Some(pcm),
                 errors: Some(errors),
@@ -92,8 +99,10 @@ impl Recorder {
     }
 
     /// Stops recording and returns what was recorded, without the pop of the microphone switching
-    /// on.
-    pub fn finish(mut self) -> Result<Vec<i16>, MicError> {
+    /// on, and without the listening sound the player played meanwhile, which is heard until
+    /// `sound_until`. Counting from the program's start cuts a little more than the sound, never
+    /// less.
+    pub fn finish(mut self, sound_until: Option<Instant>) -> Result<Vec<i16>, MicError> {
         let finished = matches!(self.child.try_wait(), Ok(Some(status)) if status.success());
         if !finished {
             // Whatever the program already wrote is in the pipe; the last few milliseconds in its
@@ -124,11 +133,16 @@ impl Recorder {
             });
         }
         let pop = (SAMPLE_RATE * POP_MS / 1000) as usize;
+        let sound = sound_until.map_or(0, |until| {
+            let heard = (until + AFTER_SOUND).saturating_duration_since(self.started);
+            usize::try_from(heard.as_millis() * u128::from(SAMPLE_RATE) / 1000)
+                .unwrap_or(usize::MAX)
+        });
         Ok(bytes
             .as_chunks::<2>()
             .0
             .iter()
-            .skip(pop)
+            .skip(pop.max(sound))
             .map(|b| i16::from_le_bytes(*b))
             .collect())
     }
