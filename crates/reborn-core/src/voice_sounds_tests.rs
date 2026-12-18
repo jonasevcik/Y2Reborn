@@ -232,6 +232,94 @@ fn the_spelling_gives_the_language_away() {
         [Lang::Russian, Lang::English, Lang::Czech]
     );
     assert!(langs("!!!").is_empty());
+    // Digits beside Cyrillic are said in Russian or Ukrainian, not in English or Czech.
+    assert_eq!(langs("5 минут"), [Lang::Russian]);
+}
+
+#[test]
+fn the_artist_tells_the_language_of_names_that_do_not() {
+    let langs = |name: &str, artist: Option<Lang>| langs_with(&clean(name), artist);
+    // The artist's language after the name's own, before English and Czech.
+    assert_eq!(
+        langs("Tempelhof", Some(Lang::German)),
+        [Lang::German, Lang::English, Lang::Czech]
+    );
+    assert_eq!(
+        langs("Mañana", Some(Lang::German)),
+        [Lang::Spanish, Lang::German, Lang::English, Lang::Czech]
+    );
+    assert_eq!(
+        langs("1984", Some(Lang::German)),
+        [Lang::German, Lang::English, Lang::Czech]
+    );
+    assert_eq!(
+        langs("1944", Some(Lang::Ukrainian)),
+        [Lang::Ukrainian, Lang::English, Lang::Czech]
+    );
+    assert_eq!(langs("кино", Some(Lang::Ukrainian)), [Lang::Ukrainian]);
+    // A Cyrillic language says nothing about Latin letters.
+    assert_eq!(
+        langs("Kino", Some(Lang::Ukrainian)),
+        [Lang::English, Lang::Czech]
+    );
+    assert_eq!(langs("1984", None), [Lang::English, Lang::Czech]);
+    // What the names of one artist give away together.
+    assert_eq!(
+        language_of([
+            "Die Ärzte",
+            "Schrei nach Liebe",
+            "Männer sind Schweine",
+            "Westerland",
+            "Junge"
+        ]),
+        Some(Lang::German)
+    );
+    assert_eq!(
+        language_of(["Die Ärzte", "Intro", "1984", "2000"]),
+        Some(Lang::German)
+    );
+    // One hint among many names is not enough; nor are two languages hinted equally.
+    assert_eq!(
+        language_of([
+            "Queen",
+            "Bohemian Rhapsody",
+            "Radio Ga Ga",
+            "Innuendo",
+            "Mustapha",
+            "Liebe"
+        ]),
+        None
+    );
+    assert_eq!(language_of(["Mañana", "Ça va"]), None);
+    assert_eq!(language_of(["Karel Gott", "Lady Carneval"]), None);
+    assert_eq!(
+        language_of(["Джамала", "1944", "Пісня"]),
+        Some(Lang::Ukrainian)
+    );
+    assert_eq!(language_of(["Кино", "Intro", "45"]), Some(Lang::Russian));
+    assert_eq!(
+        language_of(["Lucio Dalla", "4 marzo 1943"]),
+        None,
+        "marzo is Spanish and Italian"
+    );
+    assert_eq!(
+        language_of(["Equipe 84", "29 settembre"]),
+        Some(Lang::Italian)
+    );
+    assert_eq!(language_of([]), None);
+    // A German artist's "1984" is said in German too.
+    let words = Words::default();
+    let mut reader = Reader::new(&words);
+    let german = reader
+        .readings_as("1984", Some(Lang::German))
+        .into_iter()
+        .find(|r| r.lang == Lang::German)
+        .map(|r| r.sounds);
+    assert_eq!(german.as_deref(), Some("NOINTSENHUNTERTFIRUNTAHTSIH"));
+    assert!(reader
+        .readings("1984")
+        .iter()
+        .all(|r| r.lang != Lang::German));
 }
 
 #[test]
@@ -307,11 +395,102 @@ fn numbers_are_read_as_they_are_said() {
         "one two three four five six"
     );
     assert_eq!(spoken(Lang::Czech, "505"), "pět set pět");
-    assert_eq!(spoken(Lang::Slovak, "12"), "dvanáct");
     assert_eq!(spoken(Lang::Czech, "2024"), "dva tisíce dvacet čtyři");
     assert_eq!(spoken(Lang::Czech, "1000"), "tisíc");
     assert_eq!(spoken(Lang::Czech, "0"), "nula");
-    assert_eq!(spoken(Lang::Polish, "5"), "five");
+    assert_eq!(spoken(Lang::Czech, "007"), "nula nula sedm");
+    assert_eq!(spoken(Lang::Czech, "12345"), "jedna dva tři čtyři pět");
+}
+
+#[test]
+fn every_language_says_numbers_in_its_own_words() {
+    use numbers::spoken;
+    assert_eq!(spoken(Lang::Slovak, "12"), "dvanásť");
+    assert_eq!(spoken(Lang::Slovak, "22"), "dvadsať dva");
+    assert_eq!(spoken(Lang::Slovak, "2000"), "dve tisíc");
+    assert_eq!(
+        spoken(Lang::Slovak, "1984"),
+        "tisíc deväťsto osemdesiat štyri"
+    );
+    assert_eq!(spoken(Lang::Polish, "5"), "pięć");
+    assert_eq!(
+        spoken(Lang::Polish, "2024"),
+        "dwa tysiące dwadzieścia cztery"
+    );
+    assert_eq!(spoken(Lang::Polish, "5000"), "pięć tysięcy");
+    assert_eq!(spoken(Lang::Polish, "345"), "trzysta czterdzieści pięć");
+    // German: the ones before the tens, a year in hundreds, "eins" alone and "ein" in front.
+    assert_eq!(spoken(Lang::German, "48"), "acht und vierzig");
+    assert_eq!(spoken(Lang::German, "21"), "ein und zwanzig");
+    assert_eq!(spoken(Lang::German, "1"), "eins");
+    assert_eq!(spoken(Lang::German, "101"), "hundert eins");
+    assert_eq!(spoken(Lang::German, "99"), "neun und neunzig");
+    assert_eq!(
+        spoken(Lang::German, "1984"),
+        "neunzehn hundert vier und achtzig"
+    );
+    assert_eq!(spoken(Lang::German, "2006"), "zwei tausend sechs");
+    assert_eq!(
+        spoken(Lang::German, "4630"),
+        "vier tausend sechs hundert dreißig"
+    );
+    // Spanish: one word up to 29, "y" after the tens, "cien" alone and "ciento" with more.
+    assert_eq!(spoken(Lang::Spanish, "19"), "diecinueve");
+    assert_eq!(spoken(Lang::Spanish, "24"), "veinticuatro");
+    assert_eq!(spoken(Lang::Spanish, "84"), "ochenta y cuatro");
+    assert_eq!(spoken(Lang::Spanish, "100"), "cien");
+    assert_eq!(spoken(Lang::Spanish, "101"), "ciento uno");
+    assert_eq!(spoken(Lang::Spanish, "500"), "quinientos");
+    assert_eq!(
+        spoken(Lang::Spanish, "1984"),
+        "mil novecientos ochenta y cuatro"
+    );
+    // French: counting by twenties from 60 on.
+    assert_eq!(spoken(Lang::French, "17"), "dix sept");
+    assert_eq!(spoken(Lang::French, "21"), "vingt et un");
+    assert_eq!(spoken(Lang::French, "71"), "soixante et onze");
+    assert_eq!(spoken(Lang::French, "75"), "soixante quinze");
+    assert_eq!(spoken(Lang::French, "80"), "quatre vingts");
+    assert_eq!(spoken(Lang::French, "99"), "quatre vingt dix neuf");
+    assert_eq!(
+        spoken(Lang::French, "1987"),
+        "mille neuf cent quatre vingt sept"
+    );
+    // Italian: the tens lose their vowel before "uno" and "otto".
+    assert_eq!(spoken(Lang::Italian, "21"), "vent uno");
+    assert_eq!(spoken(Lang::Italian, "28"), "vent otto");
+    assert_eq!(spoken(Lang::Italian, "29"), "venti nove");
+    assert_eq!(
+        spoken(Lang::Italian, "1943"),
+        "mille novecento quaranta tre"
+    );
+    assert_eq!(spoken(Lang::Italian, "2000"), "duemila");
+    assert_eq!(spoken(Lang::Russian, "45"), "сорок пять");
+    assert_eq!(spoken(Lang::Russian, "2000"), "две тысячи");
+    assert_eq!(spoken(Lang::Russian, "5000"), "пять тысяч");
+    assert_eq!(
+        spoken(Lang::Ukrainian, "1944"),
+        "тисяча девʼятсот сорок чотири"
+    );
+    assert_eq!(spoken(Lang::Ukrainian, "2"), "два");
+    for lang in [Lang::German, Lang::French, Lang::Italian, Lang::Russian] {
+        assert_eq!(spoken(lang, "007").split(' ').count(), 3, "{lang:?}");
+    }
+    // The words as said: French final letters, Ukrainian "пʼять" with its "j", German "ß".
+    let words = Words::default();
+    let said = |lang: Lang, digits: &str| fold(&Reader::new(&words).say(lang, digits));
+    assert_eq!(said(Lang::French, "6"), "SIS");
+    assert_eq!(said(Lang::French, "20"), "FE");
+    assert_eq!(said(Lang::French, "8"), "IT");
+    assert_eq!(said(Lang::French, "1000"), "MIL");
+    assert_eq!(said(Lang::French, "4"), "KATR");
+    assert_eq!(said(Lang::Ukrainian, "5"), "PIAT");
+    assert_eq!(said(Lang::Russian, "5"), "PAT");
+    assert_eq!(said(Lang::German, "30"), "TRAISIH");
+    assert_eq!(said(Lang::German, "48"), "AHTUNTFIRTSIH");
+    assert_eq!(said(Lang::Spanish, "5"), "SINKO");
+    assert_eq!(said(Lang::Italian, "18"), "TITCOTO");
+    assert_eq!(said(Lang::Polish, "9"), "TCEFIETC");
     // A number in a name gets the reading of its language: "one eight two", "sto osmdesát dva".
     let words = Words::default();
     let mut reader = Reader::new(&words);
@@ -344,6 +523,9 @@ fn brackets_guests_and_punctuation_are_not_read() {
     assert_eq!(tokens("blink-182"), ["blink", "182"]);
     assert_eq!(tokens("simon & garfunkel"), ["simon", "&", "garfunkel"]);
     assert_eq!(tokens("u2"), ["u", "2"]);
+    // Ukrainian keeps its apostrophe: the "я" after it is "ja".
+    assert_eq!(tokens("п'ять хвилин"), ["пʼять", "хвилин"]);
+    assert_eq!(tokens("пʼять"), ["пʼять"]);
     let words = Words::default();
     let mut reader = Reader::new(&words);
     assert!(reader.readings("!!!").is_empty());
