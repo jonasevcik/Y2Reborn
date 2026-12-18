@@ -391,7 +391,7 @@ pub fn read_headers(reader: &mut impl BufRead) -> io::Result<Response> {
 
 /// The player's curl for http(s) only: following redirects (at most five),
 /// never another protocol, its own user agent.
-fn curl_command() -> Command {
+pub(crate) fn curl_command() -> Command {
     let mut command = Command::new(curl());
     command
         .args(["--silent", "--location", "--max-redirs", "5"])
@@ -1040,6 +1040,7 @@ pub fn stations(value: &serde_json::Value) -> Vec<Station> {
                 countrycode: text("countrycode").chars().take(2).collect(),
                 votes: s["votes"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32,
                 clicks: s["clickcount"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32,
+                description: String::new(),
             })
         })
         .collect()

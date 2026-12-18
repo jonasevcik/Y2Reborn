@@ -407,8 +407,10 @@ impl Ui {
             } else {
                 Layer::Menus
             },
-            // While the seek screen shows, the wheel picks the time and Select confirms it.
+            // While the seek screen shows, the wheel picks the time and Select confirms it; the
+            // FM tuner's wheel picks the frequency and Select saves it.
             protected: self.scrubbing(m)
+                || self.tuning(m)
                 || button_page
                 || keyboard
                 || self.pairing.is_some()

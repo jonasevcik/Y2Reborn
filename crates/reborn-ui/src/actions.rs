@@ -15,6 +15,9 @@ impl Ui {
         if let Some(effect) = self.scrub_action(m, action) {
             return effect;
         }
+        if let Some(effect) = self.tune_action(m, action) {
+            return effect;
+        }
         if let Action::Command(command) = action {
             let effect = self.run_command(m, tracks, command);
             if matches!(effect, Effect::AdjustVolume(_)) {
@@ -856,6 +859,9 @@ impl Ui {
             Screen::Bluetooth => return self.bluetooth_select(m, key),
             Screen::Wifi => return self.wifi_select(m, key),
             Screen::Radio | Screen::RadioStations | Screen::RadioCategories | Screen::RadioInfo => {
+                return self.radio_select(m, key)
+            }
+            Screen::Customize if m.navigation.filter == crate::customize::FM_TUNER => {
                 return self.radio_select(m, key)
             }
             _ => {}

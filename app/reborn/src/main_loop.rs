@@ -1417,6 +1417,9 @@ impl MainLoop {
                 } => {
                     if !artwork_matches_current(&rt.model, generation, entry_id, track_id) {
                     } else if bytes.is_empty() {
+                        // No cover: the default color, not the last song's.
+                        rt.ui.accent = 0;
+                        rt.dirty.mark_render();
                         rt.no_art((entry_id, track_id));
                     } else {
                         rt.ui.accent = reborn_ui::art::accent_from_rgba(&bytes);
