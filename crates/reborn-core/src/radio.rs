@@ -34,11 +34,40 @@ pub struct RadioStation {
     pub votes: u32,
     #[serde(default)]
     pub clicks: u32,
+    /// What the station's broadcaster says about it (an FM station's, from RadioDNS).
+    #[serde(default)]
+    pub description: String,
 }
+/// "98.1 MHz" (two decimals only on the 50 kHz raster: "98.15 MHz").
+pub fn mhz(khz: u32) -> String {
+    if khz.is_multiple_of(100) {
+        format!("{}.{} MHz", khz / 1000, khz % 1000 / 100)
+    } else {
+        format!("{}.{:02} MHz", khz / 1000, khz % 1000 / 10)
+    }
+}
+
 impl RadioStation {
     /// An FM station of the player's own tuner (`fm:<kHz>`), not a stream.
     pub fn is_fm(&self) -> bool {
         self.url.starts_with("fm:")
+    }
+    /// The frequency of an FM station that goes by a name of its own (RDS); a station named by its
+    /// frequency needs no second line saying it.
+    pub fn fm_frequency(&self) -> Option<String> {
+        let frequency = mhz(self.fm_khz()?);
+        (self.name != format!("FM {frequency}")).then_some(frequency)
+    }
+    /// What a station's tile is drawn from: an FM station shows its frequency there, named or not.
+    pub fn tile_name(&self) -> std::borrow::Cow<'_, str> {
+        match self.fm_khz() {
+            Some(khz) => format!("FM {}", mhz(khz)).into(),
+            None => self.name.as_str().into(),
+        }
+    }
+    /// The frequency in kHz of an FM station.
+    pub fn fm_khz(&self) -> Option<u32> {
+        self.url.strip_prefix("fm:")?.parse().ok()
     }
     /// The station's genres from its tags, capitalised, at most `n`.
     pub fn genres(&self, n: usize) -> Vec<String> {
@@ -139,4 +168,11 @@ pub enum RadioRequest {
     FmCancel,
     /// Settings → Customize → Browsing → FM Radio: whether Radio shows the tuner.
     FmShow(bool),
+    /// FM page: forced mono, and searching from 76 MHz.
+    FmMono(bool),
+    FmBand(bool),
+    /// Tuning by hand: put this frequency into the FM list, or take it out.
+    FmKeep(u32),
+    /// The FM page's Tune Manually: play a frequency to tune from, and open the tuner on Now Playing.
+    FmTuner,
 }

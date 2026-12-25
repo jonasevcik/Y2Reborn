@@ -8,6 +8,7 @@ mod radio;
 use crate::{
     components::output_label, BluetoothDeviceView, Item, NetworkView, RowKind, Ui, WifiStatus,
 };
+pub(crate) use radio::fm_tuner;
 use reborn_core::{
     platform::{
         human_bytes, ChargingState, HealthLevel, LowBattery, SdCard, SleepPhase, SleepProblem,

@@ -1,15 +1,22 @@
 //! FM radio: the MT6627 tuner of the Y2's connectivity chip (Y2Linux Beta 8).
 //!
 //! The kernel owns the chip (`/sys/devices/platform/18070000.connectivity/fm`:
-//! `power`, `frequency` in kHz, `signal`, `scan`, `state`); the tuner's sound
+//! `power`, `frequency` in kHz, `signal`, `scan`, `state`, and on newer kernels `rds`, `mono` and
+//! `band`); the tuner's sound
 //! arrives as the ALSA capture "Y2 FM Capture" (48 kHz stereo). Like internet
 //! radio, a [`Stream`] hands the decoder a pipe: `arecord` writes a streaming
 //! WAV into it, so FM plays through the same path as everything else (wired
 //! headphones or Bluetooth, volume, pause). The wired headphone cable is the
 //! aerial. Stations are found by the tuner's own quality decision (soft-mute
-//! tune); there is no RDS yet.
+//! tune). Station names and radio text are decoded in [`crate::rds`].
+use crate::fm_info;
+pub use crate::fm_info::Programme;
+use crate::radiodns::About;
+use crate::rds;
+pub use reborn_core::mhz;
 use reborn_core::RadioStation;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
@@ -21,6 +28,8 @@ use std::time::Duration;
 /// Station addresses: `fm:98100` is 98.1 MHz.
 pub const SCHEME: &str = "fm:";
 pub const KHZ_MIN: u32 = 87_500;
+/// The lower limit of the wide band (Japan).
+pub const KHZ_MIN_WIDE: u32 = 76_000;
 pub const KHZ_MAX: u32 = 108_000;
 /// Scan raster (kHz). 100 kHz is the European/US grid of the stock Y2.
 pub const SCAN_STEP: u32 = 100;
@@ -57,23 +66,15 @@ impl Default for Paths {
     }
 }
 
-fn khz_valid(khz: u32) -> bool {
-    (KHZ_MIN..=KHZ_MAX).contains(&khz) && khz.is_multiple_of(50)
+pub fn khz_valid(khz: u32) -> bool {
+    (KHZ_MIN_WIDE..=KHZ_MAX).contains(&khz) && khz.is_multiple_of(50)
 }
 
-/// "98.1 MHz" (two decimals only on the 50 kHz raster: "98.15 MHz").
-pub fn mhz(khz: u32) -> String {
-    if khz.is_multiple_of(100) {
-        format!("{}.{} MHz", khz / 1000, khz % 1000 / 100)
-    } else {
-        format!("{}.{:02} MHz", khz / 1000, khz % 1000 / 10)
-    }
-}
-
-/// The FM station for a frequency, as the radio screens show it.
-pub fn station(khz: u32) -> RadioStation {
+/// The FM station for a frequency, as the radio screens show it: by the name it sent over RDS,
+/// else by its frequency.
+pub fn station(khz: u32, name: Option<&str>) -> RadioStation {
     RadioStation {
-        name: format!("FM {}", mhz(khz)),
+        name: name.map_or_else(|| format!("FM {}", mhz(khz)), str::to_owned),
         url: format!("{SCHEME}{khz}"),
         ..RadioStation::default()
     }
@@ -92,19 +93,165 @@ pub fn is_fm(url: &str) -> bool {
 }
 
 /// Saved scan result (`/data/reborn/state/fm.json`): the stations and whether
-/// a scan ever completed, so a player that receives nothing hides FM.
+/// a scan ever completed, so a player that receives nothing hides FM; also the
+/// names heard and the FM page's two choices. Older versions skip what they
+/// do not know.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
     pub scanned: bool,
     pub stations: Vec<u32>,
+    /// The frequencies the owner saved by tuning by hand (`keep`): a search leaves them in the list.
+    #[serde(default)]
+    pub manual: BTreeSet<u32>,
+    /// Station names heard over RDS, by kHz.
+    #[serde(default)]
+    pub names: BTreeMap<u32, String>,
+    /// Forced mono.
+    #[serde(default)]
+    pub mono: bool,
+    /// Search from 76 MHz.
+    #[serde(default)]
+    pub wide: bool,
+    /// What the stations' codes told, by kHz: their logo's address.
+    #[serde(default)]
+    pub ids: BTreeMap<u32, StationId>,
+    /// The extended country code a station of that first PI nibble sent (most send none).
+    #[serde(default)]
+    pub ecc: BTreeMap<u8, u8>,
+    /// What the stations' RDS said of their programmes, by kHz.
+    #[serde(default)]
+    pub programme: BTreeMap<u32, Programme>,
+    /// The owner's own logos (`own_logo`), by kHz: the name of the logo they are kept under.
+    #[serde(skip)]
+    pub own: BTreeMap<u32, String>,
 }
+
+/// A station's programme identification and what looking up its logo came to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StationId {
+    pub pi: u16,
+    /// The logo's address, from the station's broadcaster (RadioDNS).
+    #[serde(default)]
+    pub logo: Option<String>,
+    /// What the broadcaster says about the station; none until it was asked for it (a file from
+    /// before this was kept asks again once).
+    #[serde(default)]
+    pub about: Option<About>,
+    /// When the broadcaster was last asked (seconds since 1970); 0 never. An old file may hold a
+    /// logo with 0: it is asked once more.
+    #[serde(default)]
+    pub tried: u64,
+}
+
+/// How long a station that had no logo is left alone before its broadcaster is asked again.
+pub const LOGO_RETRY_SECONDS: u64 = 3 * 24 * 3600;
+/// How long a logo found is trusted before its broadcaster is asked again (the old one stays on
+/// screen meanwhile and when the answer does not come).
+pub const LOGO_REFRESH_SECONDS: u64 = 30 * 24 * 3600;
+
+impl StationId {
+    /// How long after the last question the broadcaster is worth asking again.
+    pub fn retry_interval(&self) -> u64 {
+        if self.logo.is_some() {
+            LOGO_REFRESH_SECONDS
+        } else {
+            LOGO_RETRY_SECONDS
+        }
+    }
+
+    /// The broadcaster is worth asking: never asked, or not asked for the interval of its answer.
+    pub fn wants_lookup(&self, now: u64) -> bool {
+        self.tried == 0 || now.saturating_sub(self.tried) >= self.retry_interval()
+    }
+}
+
+impl Saved {
+    /// Put a frequency into the list of stations, or take it out; true when it is in the list now.
+    /// One put in is kept over searches, one taken out comes back when a search finds it.
+    pub fn keep(&mut self, khz: u32) -> bool {
+        if let Some(at) = self.stations.iter().position(|&k| k == khz) {
+            self.stations.remove(at);
+            self.manual.remove(&khz);
+            return false;
+        }
+        if !khz_valid(khz) {
+            return false;
+        }
+        self.stations.push(khz);
+        self.stations.sort_unstable();
+        self.manual.insert(khz);
+        true
+    }
+
+    /// What a search found, with the frequencies saved by hand in the list.
+    pub fn found(&mut self, mut stations: Vec<u32>) {
+        stations.extend(self.manual.iter().copied());
+        stations.sort_unstable();
+        stations.dedup();
+        self.stations = stations;
+        self.scanned = true;
+    }
+
+    /// The station as lists and Station Info show it: its name once heard, its logo once known (the
+    /// owner's own before its broadcaster's), and what its codes and broadcaster say about it.
+    pub fn station(&self, khz: u32) -> RadioStation {
+        let mut station = station(khz, self.names.get(&khz).map(String::as_str));
+        let id = self.ids.get(&khz);
+        let broadcaster = id.and_then(|id| id.logo.clone());
+        if let Some(logo) = self.own.get(&khz).cloned().or(broadcaster) {
+            station.favicon = logo;
+        }
+        let ecc = id.and_then(|id| self.ecc.get(&((id.pi >> 12) as u8)).copied());
+        fm_info::describe(
+            &mut station,
+            id.map(|id| id.pi),
+            ecc,
+            self.programme.get(&khz),
+            id.and_then(|id| id.about.as_ref()),
+        );
+        station
+    }
+}
+impl Saved {
+    /// Bring a station shown (in a list, on Now Playing, a favorite) up to date with what is known
+    /// of its frequency: its logo and what Station Info tells. Its name is not touched. True when
+    /// something changed.
+    pub fn refresh(&self, shown: &mut RadioStation) -> bool {
+        let Some(khz) = station_khz(&shown.url) else {
+            return false;
+        };
+        let fresh = self.station(khz);
+        let mut changed = false;
+        for (old, new) in [
+            (&mut shown.favicon, fresh.favicon),
+            (&mut shown.country, fresh.country),
+            (&mut shown.tags, fresh.tags),
+            (&mut shown.homepage, fresh.homepage),
+            (&mut shown.description, fresh.description),
+        ] {
+            if *old != new {
+                *old = new;
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
 pub fn load(path: &Path) -> Saved {
     fs::read(path)
         .ok()
         .and_then(|b| serde_json::from_slice::<Saved>(&b).ok())
         .map(|mut s| {
+            s.manual.retain(|k| khz_valid(*k));
             s.stations.retain(|k| khz_valid(*k));
+            s.stations.extend(s.manual.iter().copied());
+            s.stations.sort_unstable();
             s.stations.dedup();
+            // A broadcaster asked before it was asked for more than the logo is asked once more.
+            for id in s.ids.values_mut().filter(|id| id.about.is_none()) {
+                id.tried = 0;
+            }
             s
         })
         .unwrap_or_default()
@@ -168,7 +315,40 @@ impl Paths {
                 "not an FM frequency",
             ));
         }
+        if khz < KHZ_MIN {
+            self.set_wide(true)?;
+        }
         self.write("frequency", &khz.to_string())
+    }
+    /// Whether the kernel has this control (older ones lack `rds`, `mono` and `band`).
+    pub fn has(&self, control: &str) -> bool {
+        self.sysfs.join(control).exists()
+    }
+    pub fn set_mono(&self, mono: bool) -> io::Result<()> {
+        if !self.has("mono") {
+            return Ok(());
+        }
+        self.write("mono", if mono { "1" } else { "0" })
+    }
+    pub fn set_wide(&self, wide: bool) -> io::Result<()> {
+        if !self.has("band") {
+            return Ok(());
+        }
+        let low = if wide { KHZ_MIN_WIDE } else { KHZ_MIN };
+        self.write("band", &low.to_string())
+    }
+    /// RDS reception on or off; the tuner must be on.
+    pub fn set_rds(&self, on: bool) -> io::Result<()> {
+        self.write("rds", if on { "1" } else { "0" })
+    }
+    /// The RDS groups the kernel holds for the station tuned now.
+    pub fn rds(&self) -> Vec<rds::Group> {
+        fs::read_to_string(self.sysfs.join("rds")).map_or_else(|_| vec![], |t| rds::parse(&t))
+    }
+    /// The frequency tuned now, in kHz.
+    pub fn frequency(&self) -> Option<u32> {
+        let text = fs::read_to_string(self.sysfs.join("frequency")).ok()?;
+        text.trim().parse().ok()
     }
     /// dBm and stereo of the station tuned now.
     pub fn signal(&self) -> Option<(i32, bool)> {
@@ -192,18 +372,17 @@ impl Paths {
             .and_then(|v| v.parse::<i32>().ok())
             .map(|v| v.clamp(0, 100) as u8)
     }
-    /// Search the band (blocks for the whole scan, ~10–30 s). The tuner is
-    /// switched on for it when needed and returned to its previous state.
-    pub fn scan(&self) -> io::Result<Vec<u32>> {
-        let was_on = self.powered();
-        self.power(true)?;
-        let result = self.write("scan", &SCAN_STEP.to_string()).and_then(|_| {
-            fs::read_to_string(self.sysfs.join("scan")).map(|text| parse_scan(&text))
-        });
-        if !was_on && active_streams() == 0 {
-            let _ = self.power(false);
-        }
-        result.map(|found| strongest(&found, SCAN_STEP))
+    /// Search the band (blocks for the whole scan, ~10–30 s). The search holds the tuner as a
+    /// stream does: else the power-off still pending from the station it stopped cuts it short.
+    pub fn scan(&self, wide: bool) -> io::Result<Vec<u32>> {
+        STREAMS.lock().unwrap_or_else(|e| e.into_inner()).0 += 1;
+        let result = self
+            .set_wide(wide)
+            .and_then(|_| self.power(true))
+            .and_then(|_| self.write("scan", &SCAN_STEP.to_string()))
+            .and_then(|_| fs::read_to_string(self.sysfs.join("scan")));
+        release(self);
+        result.map(|text| strongest(&parse_scan(&text), SCAN_STEP))
     }
     pub fn cancel_scan(&self) -> io::Result<()> {
         self.write("scan", "0")
@@ -243,10 +422,6 @@ fn parse_scan(text: &str) -> Vec<(u32, i32)> {
 
 /// Streams alive now, and a generation that a late power-off checks.
 static STREAMS: Mutex<(u64, u64)> = Mutex::new((0, 0));
-fn active_streams() -> u64 {
-    STREAMS.lock().map(|s| s.0).unwrap_or(0)
-}
-
 /// One FM station playing: the tuner on and tuned, `arecord` writing the
 /// tuner's sound as a WAV stream into the pipe the decoder reads.
 pub struct Stream {
@@ -327,7 +502,7 @@ impl Drop for Stream {
     }
 }
 
-/// One stream ended: switch the tuner off after a grace period unless
+/// A stream or a search ended: switch the tuner off after a grace period unless
 /// another stream started meanwhile.
 fn release(paths: &Paths) {
     let generation = {
@@ -402,11 +577,27 @@ mod tests {
         assert_eq!(mhz(98_100), "98.1 MHz");
         assert_eq!(mhz(87_500), "87.5 MHz");
         assert_eq!(mhz(104_450), "104.45 MHz");
-        let s = station(98_100);
+        let s = station(98_100, None);
         assert_eq!(s.name, "FM 98.1 MHz");
+        assert_eq!(s.fm_frequency(), None);
+        let named = station(98_100, Some("CHARLIE"));
+        assert_eq!(
+            (named.name.as_str(), named.key()),
+            ("CHARLIE", s.url.as_str())
+        );
+        assert_eq!(named.fm_frequency().as_deref(), Some("98.1 MHz"));
+        // The tile keeps the frequency under a name; an internet station's tile is its name.
+        assert_eq!(named.tile_name(), "FM 98.1 MHz");
+        let internet = RadioStation {
+            name: "Jazz".into(),
+            url: "https://x".into(),
+            ..RadioStation::default()
+        };
+        assert_eq!(internet.tile_name(), "Jazz");
         assert_eq!(station_khz(&s.url), Some(98_100));
         assert!(is_fm(&s.url) && !is_fm("https://x"));
-        assert_eq!(station_khz("fm:87400"), None);
+        assert_eq!(station_khz("fm:76000"), Some(76_000));
+        assert_eq!(station_khz("fm:75950"), None);
         assert_eq!(station_khz("fm:98120"), None);
         assert_eq!(station_khz("fm:108050"), None);
         assert_eq!(station_khz("fm:abc"), None);
@@ -451,6 +642,9 @@ mod tests {
             &Saved {
                 scanned: true,
                 stations: vec![98_100, 98_100, 1, 104_400],
+                names: [(98_100, "CHARLIE".to_owned())].into(),
+                mono: true,
+                ..Saved::default()
             },
         )
         .unwrap();
@@ -458,9 +652,212 @@ mod tests {
             load(&path),
             Saved {
                 scanned: true,
-                stations: vec![98_100, 104_400]
+                stations: vec![98_100, 104_400],
+                names: [(98_100, "CHARLIE".to_owned())].into(),
+                mono: true,
+                wide: false,
+                ..Saved::default()
             }
         );
+        // A file from before the names and choices, and one an older version wrote back.
+        fs::write(&path, r#"{"scanned":true,"stations":[98100]}"#).unwrap();
+        assert!(load(&path).names.is_empty() && !load(&path).mono);
+        // The codes and logos of the stations are kept; the owner's own follow their folder.
+        let mut saved = Saved {
+            scanned: true,
+            stations: vec![98_100],
+            ..Saved::default()
+        };
+        saved.ids.insert(
+            98_100,
+            StationId {
+                pi: 0x5c40,
+                logo: Some("https://example.org/logo.png".to_owned()),
+                about: Some(About {
+                    description: Some("Music for the day".to_owned()),
+                    website: Some("https://example.org/".to_owned()),
+                    genres: vec!["Rock".to_owned()],
+                    country: Some("fi".to_owned()),
+                }),
+                tried: 7,
+            },
+        );
+        saved.ecc.insert(2, 0xe2);
+        saved.own.insert(98_100, "fm-logo:98100:1".to_owned());
+        save(&path, &saved).unwrap();
+        let back = load(&path);
+        assert_eq!((&back.ids, &back.ecc), (&saved.ids, &saved.ecc));
+        assert!(back.own.is_empty());
+    }
+
+    #[test]
+    fn a_frequency_kept_by_hand_stays_in_the_list_over_searches() {
+        let mut saved = Saved {
+            scanned: true,
+            stations: vec![90_400, 98_100],
+            ..Saved::default()
+        };
+        assert!(saved.keep(95_500));
+        assert_eq!(saved.stations, [90_400, 95_500, 98_100]);
+        // A frequency the tuner cannot take is not put in.
+        assert!(!saved.keep(60_000));
+        assert!(!saved.stations.contains(&60_000));
+        // A search lists what it found and what was kept by hand.
+        saved.found(vec![98_100, 101_300]);
+        assert_eq!(saved.stations, [95_500, 98_100, 101_300]);
+        assert!(saved.scanned);
+        // Taking one out of the list takes it out for good, a found one until it is found again.
+        assert!(!saved.keep(95_500));
+        assert!(!saved.keep(98_100));
+        saved.found(vec![98_100]);
+        assert_eq!(saved.stations, [98_100]);
+        assert!(saved.manual.is_empty());
+    }
+
+    #[test]
+    fn what_was_kept_by_hand_survives_a_restart_and_an_old_file_loads() {
+        let dir = tempdir("manual");
+        let path = dir.path().join("state/fm.json");
+        let mut saved = Saved::default();
+        saved.keep(104_500);
+        save(&path, &saved).unwrap();
+        let back = load(&path);
+        assert_eq!(
+            (back.stations, back.manual),
+            (vec![104_500], [104_500].into())
+        );
+        // A file from before it: the list is as it was, nothing kept by hand.
+        fs::write(&path, r#"{"scanned":true,"stations":[98100]}"#).unwrap();
+        let old = load(&path);
+        assert_eq!((old.stations, old.manual.len()), (vec![98_100], 0));
+        // A kept frequency missing from the list (an older version wrote the list back) is in it.
+        fs::write(
+            &path,
+            r#"{"scanned":true,"stations":[98100],"manual":[104500]}"#,
+        )
+        .unwrap();
+        assert_eq!(load(&path).stations, [98_100, 104_500]);
+    }
+
+    #[test]
+    fn a_station_shows_what_its_codes_and_its_broadcaster_say() {
+        let mut saved = Saved::default();
+        // Nothing heard: a frequency and nothing else.
+        let bare = saved.station(98_100);
+        assert_eq!(
+            (
+                bare.country.as_str(),
+                bare.tags.as_str(),
+                bare.homepage.as_str()
+            ),
+            ("", "", "")
+        );
+        saved.ids.insert(
+            98_100,
+            StationId {
+                pi: 0x6c40,
+                about: Some(About {
+                    description: Some("Music for the day".to_owned()),
+                    website: Some("https://radio.example.org/".to_owned()),
+                    genres: vec!["Talk".to_owned()],
+                    country: None,
+                }),
+                ..StationId::default()
+            },
+        );
+        saved.programme.insert(
+            98_100,
+            Programme {
+                pty: 11,
+                name: None,
+            },
+        );
+        // Without a country code the station's country is not guessed.
+        let station = saved.station(98_100);
+        assert_eq!(station.country, "");
+        assert_eq!(station.genres(3), ["Rock Music", "Talk"]);
+        assert_eq!(station.homepage, "https://radio.example.org/");
+        // The code another station of that first digit sent names it.
+        saved.ecc.insert(6, 0xe1);
+        assert_eq!(saved.station(98_100).country, "Finland");
+        // A station on the screen is brought up to date, its name left alone.
+        let mut shown = station_for_test(98_100, "KEPT");
+        assert!(saved.refresh(&mut shown));
+        assert_eq!(
+            (shown.name.as_str(), shown.country.as_str()),
+            ("KEPT", "Finland")
+        );
+        assert!(!saved.refresh(&mut shown), "nothing new the second time");
+        let mut stream = RadioStation {
+            url: "http://example.org/stream".into(),
+            ..RadioStation::default()
+        };
+        assert!(!saved.refresh(&mut stream), "an internet station is not FM");
+    }
+
+    fn station_for_test(khz: u32, name: &str) -> RadioStation {
+        station(khz, Some(name))
+    }
+
+    #[test]
+    fn a_file_from_before_the_broadcasters_words_asks_the_broadcaster_once_more() {
+        let path =
+            std::env::temp_dir().join(format!("reborn-fm-about-{}.json", std::process::id()));
+        fs::write(
+            &path,
+            r#"{"scanned":true,"stations":[98100,99200],"ids":{
+                "98100":{"pi":23616,"logo":"https://example.org/a.png","tried":500},
+                "99200":{"pi":23617,"tried":600,"about":{}}}}"#,
+        )
+        .unwrap();
+        let saved = load(&path);
+        // The first was asked before there was anything to ask for but a logo: its logo stays.
+        assert_eq!(saved.ids[&98_100].tried, 0);
+        assert!(saved.ids[&98_100].wants_lookup(1_000));
+        assert_eq!(saved.station(98_100).favicon, "https://example.org/a.png");
+        // The second was asked for it already.
+        assert_eq!(saved.ids[&99_200].tried, 600);
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_station_is_asked_for_its_logo_and_again_after_a_pause_that_is_longer_once_it_has_one() {
+        let day = 24 * 3600;
+        let mut id = StationId::default();
+        assert!(id.wants_lookup(1_000));
+        id.tried = 1_000_000;
+        assert!(!id.wants_lookup(1_000_000 + 2 * day));
+        assert!(id.wants_lookup(1_000_000 + 3 * day));
+        // A logo found is trusted for a month, then asked again.
+        id.logo = Some("https://example.org/logo.png".to_owned());
+        assert!(!id.wants_lookup(1_000_000 + 29 * day));
+        assert!(id.wants_lookup(1_000_000 + 30 * day));
+        // A file from before the refresh: a logo that was never dated is asked once.
+        id.tried = 0;
+        assert!(id.wants_lookup(1_000));
+    }
+
+    #[test]
+    fn newer_controls_are_used_only_when_the_kernel_has_them() {
+        let dir = tempdir("controls");
+        let p = fake(dir.path());
+        p.set_mono(true).unwrap();
+        p.set_wide(true).unwrap();
+        p.tune(80_000).unwrap();
+        assert!(!p.has("mono") && !p.has("band"));
+        assert!(p.rds().is_empty());
+        for control in ["mono", "band", "rds"] {
+            fs::write(p.sysfs.join(control), "").unwrap();
+        }
+        p.set_mono(true).unwrap();
+        p.tune(80_000).unwrap();
+        assert_eq!(fs::read_to_string(p.sysfs.join("mono")).unwrap(), "1");
+        assert_eq!(fs::read_to_string(p.sysfs.join("band")).unwrap(), "76000");
+        assert_eq!(p.frequency(), Some(80_000));
+        p.set_wide(false).unwrap();
+        assert_eq!(fs::read_to_string(p.sysfs.join("band")).unwrap(), "87500");
+        fs::write(p.sysfs.join("rds"), "7 2201 0408 e0cd 5261 f\n").unwrap();
+        assert_eq!(p.rds()[0].blocks[3], 0x5261);
     }
 
     #[test]
@@ -504,6 +901,25 @@ mod tests {
         drop(file);
         drop(stream);
         assert_eq!(fs::read_to_string(p.sysfs.join("power")).unwrap(), "1"); // grace
+
+        // A search right after: the power-off still pending must not cut it. A pipe stands in for
+        // the scan file, so the search lasts until its step is read.
+        let scan = p.sysfs.join("scan");
+        let _ = fs::remove_file(&scan);
+        assert!(Command::new("mkfifo")
+            .arg(&scan)
+            .status()
+            .unwrap()
+            .success());
+        let searching = {
+            let p = p.clone();
+            std::thread::spawn(move || p.scan(false))
+        };
+        std::thread::sleep(POWER_GRACE + Duration::from_millis(400));
+        assert_eq!(fs::read_to_string(p.sysfs.join("power")).unwrap(), "1");
+        assert_eq!(fs::read_to_string(&scan).unwrap(), "100");
+        fs::write(&scan, "").unwrap();
+        assert!(searching.join().unwrap().unwrap().is_empty());
         std::thread::sleep(POWER_GRACE + Duration::from_millis(400));
         assert_eq!(fs::read_to_string(p.sysfs.join("power")).unwrap(), "0");
         assert!(Stream::start_with(p.clone(), "https://x").is_err());
