@@ -244,11 +244,16 @@ pub struct Codec {
     pub reason: Option<String>,
 }
 
-/// A pairing question for the owner.
+/// A pairing question for the owner, or one the player already answered with yes, shown until
+/// the pairing is done.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Pairing {
     pub device: String,
     pub display: String,
+    /// Answered already: `display` is to compare or type on the other device; `Confirm` with
+    /// `accept: false` still ends the pairing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answered: bool,
 }
 
 /// Looking for devices.
