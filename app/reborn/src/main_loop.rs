@@ -1204,8 +1204,13 @@ impl MainLoop {
     fn remote_and_shutdown(&mut self, rt: &mut Runtime) -> ControlFlow<()> {
         if let Some(player) = &self.player {
             for request in player.actions.try_iter().take(8) {
-                if let Some(action) = request.semantic(&rt.model) {
-                    let effect = rt.ui.model_action(&mut rt.model, action);
+                let effect = match request.semantic(&rt.model) {
+                    Some(action) => Some(rt.ui.model_action(&mut rt.model, action)),
+                    None => request.setting(&rt.model),
+                };
+                if let Some(effect) = effect {
+                    // A shuffle or repeat from the remote shows on screen too.
+                    rt.dirty.mark_render();
                     if let Err(error) = rt.effect(effect) {
                         rt.fail("avrcp", error);
                     }
