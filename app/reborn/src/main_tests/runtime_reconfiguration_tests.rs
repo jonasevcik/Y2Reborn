@@ -460,3 +460,44 @@ fn a_rolled_back_output_change_keeps_the_library_and_book_progress() {
     assert!(!snapshot.library.scanning);
     assert_eq!(snapshot.output, AudioOutput::Wired);
 }
+
+/// The two wired PCMs exclude each other, and planning opens the device: a sink the sink thread
+/// keeps for wheel clicks (16-bit) has to be closed before a 24-bit one is planned.
+#[test]
+fn a_kept_click_sink_is_closed_before_the_next_sink_is_planned() {
+    let root = std::env::temp_dir().join(format!("reborn-plan-click-{}", std::process::id()));
+    let log = Observer::new(&root).unwrap();
+    let active = Arc::new(AtomicUsize::new(0));
+    let factory_active = active.clone();
+    let mut playback = Playback::with_sink(
+        log,
+        root,
+        Box::new(move |_, _, _| {
+            factory_active.fetch_add(1, Ordering::AcqRel);
+            Ok(Box::new(CountingSink {
+                active: factory_active.clone(),
+            }))
+        }),
+    )
+    .unwrap();
+    playback.cue(Some(test_spec()), crate::playback::Sound::Tick);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while active.load(Ordering::Acquire) == 0 {
+        assert!(std::time::Instant::now() < deadline, "no click sink opened");
+        std::thread::yield_now();
+    }
+    let mut open_at_plan = usize::MAX;
+    run_sink_reconfiguration(
+        &mut playback,
+        1,
+        |_| None,
+        || {
+            open_at_plan = active.load(Ordering::Acquire);
+            Ok(test_spec())
+        },
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(open_at_plan, 0);
+    playback.shutdown(2).unwrap();
+}
