@@ -133,7 +133,8 @@ impl Runtime {
         self.dirty.mark_render();
     }
     pub(crate) fn play_radio(&mut self, station: reborn_core::RadioStation) -> Result<(), String> {
-        if !station.is_fm() && self.ui.wifi.status == WifiStatus::Disconnected {
+        // A 24-bit song holds Wi-Fi off; loading the station ends that hold.
+        if !station.is_fm() && !wifi::held() && self.ui.wifi.status == WifiStatus::Disconnected {
             return Err("Connect to Wi-Fi to listen to radio".into());
         }
         self.save_book();

@@ -282,7 +282,8 @@ impl Runtime {
     }
     /// `wait`: until the sink is closed. An open sink holds the platform's
     /// activity lease, which refuses sleep before Reborn is asked to prepare
-    /// (Beta 6: Power while paused said "finishing another task").
+    /// (Beta 6: Power while paused said "finishing another task"). A 24-bit sink is always
+    /// waited for: the Wi-Fi hold ends with it, and Wi-Fi must not run while it is open.
     pub(crate) fn release_hold_with(&mut self, wait: bool) {
         self.held_since = None;
         if !self.playback.is_held() {
@@ -297,7 +298,7 @@ impl Runtime {
             json!({"position_ms":self.model.position_ms,"for_sleep":wait}),
         );
         self.model.invalidate();
-        if wait {
+        if wait || self.hires_sink {
             if let Err(error) = self.playback.stop_and_wait(self.model.generation) {
                 self.log.emit(
                     Level::Warn,
@@ -307,6 +308,8 @@ impl Runtime {
                     None,
                     json!({"error":error}),
                 );
+            } else if std::mem::take(&mut self.hires_sink) {
+                self.hires_release();
             }
         } else {
             self.playback.stop(self.model.generation);

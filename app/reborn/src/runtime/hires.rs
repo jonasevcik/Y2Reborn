@@ -69,7 +69,7 @@ impl Runtime {
     }
 
     /// The hold ends with the 24-bit playback: nothing is loaded, or the sink is not the 24-bit
-    /// one any more. A pause keeps it, because the next Play opens the 24-bit sink again.
+    /// one any more. A pause keeps it while it keeps its sink (`release_hold_with` ends both).
     pub(crate) fn hires_tick(&mut self) {
         if wifi::held()
             && (!self.hires_sink
