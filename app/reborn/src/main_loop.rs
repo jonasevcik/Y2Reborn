@@ -1689,10 +1689,12 @@ impl MainLoop {
                         .find(|d| d.path == p.device)
                         .map(|d| d.name.as_str())
                         .unwrap_or("Bluetooth device");
-                    pairing_prompt(name, &p.display)
+                    pairing_prompt(name, &p.display, p.answered)
                 });
                 if pairing != rt.ui.pairing {
-                    rt.ui.pairing_focus = 1;
+                    // A question starts on Cancel; a code only shown starts on OK.
+                    rt.ui.pairing_answered = s.pending.as_ref().is_some_and(|p| p.answered);
+                    rt.ui.pairing_focus = usize::from(!rt.ui.pairing_answered);
                     rt.dirty.mark_render();
                 }
                 rt.ui.pairing = pairing;

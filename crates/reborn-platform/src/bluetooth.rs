@@ -226,6 +226,9 @@ impl Status {
 pub struct Pairing {
     pub device: String,
     pub display: String,
+    /// The daemon said yes already; the code is only shown, with a way to cancel.
+    #[serde(default)]
+    pub answered: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -631,6 +634,7 @@ fn status_from(state: &radiod::Bluetooth) -> Status {
         pending: state.pairing.as_ref().map(|p| Pairing {
             device: p.device.clone(),
             display: p.display.clone(),
+            answered: p.answered,
         }),
         error: state.failure.as_ref().map(|f| f.message.clone()),
         scan: match &state.scan {

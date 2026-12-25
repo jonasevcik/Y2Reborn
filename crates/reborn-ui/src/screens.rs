@@ -409,10 +409,11 @@ fn skinned_overlays(
             ),
         });
     } else if let Some(pair) = &ui.pairing {
+        let (title, yes) = pairing_words(ui);
         sheet = Some((
-            "Pair with This Device?".into(),
+            title.into(),
             pair.clone(),
-            vec![Item::new("Pair", ""), Item::new("Cancel", "")],
+            vec![Item::new(yes, ""), Item::new("Cancel", "")],
             ui.pairing_focus,
             false,
             true,
@@ -561,6 +562,15 @@ fn skinned_overlays(
     skin::remap(c, at, &skin.palette, ui.cover_accent());
 }
 
+/// The pairing dialog's title and first button: a question to answer, or a code only shown.
+fn pairing_words(ui: &Ui) -> (&'static str, &'static str) {
+    if ui.pairing_answered {
+        ("Pairing", "OK")
+    } else {
+        ("Pair with This Device?", "Pair")
+    }
+}
+
 /// The failure dialog's title and words: a pairing has the radio daemon's reason (the other
 /// device may well have answered, and declined).
 fn bluetooth_failure(ui: &Ui, name: &str, operation: &str) -> (&'static str, String) {
@@ -602,13 +612,14 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
             }
         }
     } else if let Some(pair) = &ui.pairing {
+        let (title, yes) = pairing_words(ui);
         components::dialog(
             c,
-            "Pair with This Device?",
+            title,
             pair,
             &[
                 SheetRow {
-                    label: "Pair",
+                    label: yes,
                     detail: "",
                     enabled: true,
                     icon: None,

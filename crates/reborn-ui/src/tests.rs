@@ -10330,3 +10330,25 @@ fn a_press_works_again_once_nothing_is_under_way() {
     ui.observe(&m);
     assert!(ui.bluetooth_busy().is_none(), "the device was forgotten");
 }
+
+/// A code the daemon answered already is shown with OK and Cancel: OK puts it away, Cancel
+/// ends the pairing.
+#[test]
+fn an_answered_pairing_code_offers_ok_and_cancel() {
+    let mut m = AppModel::default();
+    let mut ui = radios();
+    ui.pairing = Some("Confirm on Car if it shows code 123456.".into());
+    ui.pairing_answered = true;
+    let drawn = drawn_text(&ui.draw(&m, &m.library.tracks, false));
+    assert!(drawn.contains("OK") && drawn.contains("Cancel"), "{drawn}");
+    assert!(!drawn.contains("Pair with This Device?"), "{drawn}");
+    assert!(matches!(
+        ui.model_action(&mut m, Action::Select),
+        Effect::ConfirmPairing(true)
+    ));
+    ui.pairing = Some("Confirm on Car if it shows code 123456.".into());
+    assert!(matches!(
+        ui.model_action(&mut m, Action::Back),
+        Effect::ConfirmPairing(false)
+    ));
+}

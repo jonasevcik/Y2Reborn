@@ -141,11 +141,18 @@ pub(crate) fn bluetooth_view(s: &bluetooth::Status) -> BluetoothView {
 }
 
 /// The pairing dialog's words for the radio daemon's question (`Pairing::display`): a number to
-/// compare, a code to type on the other device, or a plain yes.
-pub(crate) fn pairing_prompt(name: &str, display: &str) -> String {
+/// compare, a code to type on the other device, or a plain yes. `answered`: the daemon said
+/// yes already, the rest is done on the other device.
+pub(crate) fn pairing_prompt(name: &str, display: &str, answered: bool) -> String {
     let number = display
         .strip_prefix("Confirm ")
         .filter(|n| n.bytes().all(|b| b.is_ascii_digit()));
+    if answered {
+        return match number {
+            Some(number) => format!("Confirm on {name} if it shows code {number}."),
+            None => format!("{display} on {name}."),
+        };
+    }
     if let Some(number) = number {
         format!("{name} shows code {number}. Pair only if the code matches.")
     } else if display.starts_with("Type ") {
@@ -194,16 +201,24 @@ mod tests {
     #[test]
     fn a_pairing_question_reads_as_a_sentence() {
         assert_eq!(
-            pairing_prompt("Car", "Confirm 123456"),
+            pairing_prompt("Car", "Confirm 123456", false),
             "Car shows code 123456. Pair only if the code matches."
         );
         assert_eq!(
-            pairing_prompt("Car", "Type PIN 1234"),
+            pairing_prompt("Car", "Type PIN 1234", false),
             "Type PIN 1234 on Car, then choose Pair."
+        );
+        assert_eq!(
+            pairing_prompt("Car", "Confirm 123456", true),
+            "Confirm on Car if it shows code 123456."
+        );
+        assert_eq!(
+            pairing_prompt("Car", "Type PIN 1234", true),
+            "Type PIN 1234 on Car."
         );
         for plain in ["Confirm pairing", "Allow audio device?"] {
             assert_eq!(
-                pairing_prompt("Car", plain),
+                pairing_prompt("Car", plain, false),
                 "Car asks to connect. Pair only if you expect it."
             );
         }
