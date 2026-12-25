@@ -10331,22 +10331,21 @@ fn a_press_works_again_once_nothing_is_under_way() {
     assert!(ui.bluetooth_busy().is_none(), "the device was forgotten");
 }
 
-/// A code the daemon answered already is shown with OK and Cancel: OK puts it away, Cancel
-/// ends the pairing.
+/// A code the daemon answered already is compared with the other device, which shows it later:
+/// it stays until the daemon takes it away, so no press but Back removes it.
 #[test]
-fn an_answered_pairing_code_offers_ok_and_cancel() {
+fn an_answered_pairing_code_stays_until_the_pairing_ends() {
     let mut m = AppModel::default();
     let mut ui = radios();
-    ui.pairing = Some("Confirm on Car if it shows code 123456.".into());
+    ui.pairing = Some("Car should show code 123456. Back cancels.".into());
     ui.pairing_answered = true;
     let drawn = drawn_text(&ui.draw(&m, &m.library.tracks, false));
-    assert!(drawn.contains("OK") && drawn.contains("Cancel"), "{drawn}");
+    assert!(!drawn.contains("OK") && !drawn.contains("Cancel"), "{drawn}");
     assert!(!drawn.contains("Pair with This Device?"), "{drawn}");
-    assert!(matches!(
-        ui.model_action(&mut m, Action::Select),
-        Effect::ConfirmPairing(true)
-    ));
-    ui.pairing = Some("Confirm on Car if it shows code 123456.".into());
+    for action in [Action::Select, Action::WheelClockwise(1)] {
+        assert!(matches!(ui.model_action(&mut m, action), Effect::None));
+        assert!(ui.pairing.is_some(), "the code left the screen");
+    }
     assert!(matches!(
         ui.model_action(&mut m, Action::Back),
         Effect::ConfirmPairing(false)

@@ -409,11 +409,11 @@ fn skinned_overlays(
             ),
         });
     } else if let Some(pair) = &ui.pairing {
-        let (title, yes) = pairing_words(ui);
+        let (title, buttons) = pairing_words(ui);
         sheet = Some((
             title.into(),
             pair.clone(),
-            vec![Item::new(yes, ""), Item::new("Cancel", "")],
+            buttons.iter().map(|label| Item::new(*label, "")).collect(),
             ui.pairing_focus,
             false,
             true,
@@ -562,12 +562,13 @@ fn skinned_overlays(
     skin::remap(c, at, &skin.palette, ui.cover_accent());
 }
 
-/// The pairing dialog's title and first button: a question to answer, or a code only shown.
-fn pairing_words(ui: &Ui) -> (&'static str, &'static str) {
+/// The pairing dialog's title and buttons: a question to answer, or a code only shown, which
+/// stays until the pairing ends.
+fn pairing_words(ui: &Ui) -> (&'static str, &'static [&'static str]) {
     if ui.pairing_answered {
-        ("Pairing", "OK")
+        ("Pairing", &[])
     } else {
-        ("Pair with This Device?", "Pair")
+        ("Pair with This Device?", &["Pair", "Cancel"])
     }
 }
 
@@ -612,28 +613,17 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
             }
         }
     } else if let Some(pair) = &ui.pairing {
-        let (title, yes) = pairing_words(ui);
-        components::dialog(
-            c,
-            title,
-            pair,
-            &[
-                SheetRow {
-                    label: yes,
-                    detail: "",
-                    enabled: true,
-                    icon: None,
-                },
-                SheetRow {
-                    label: "Cancel",
-                    detail: "",
-                    enabled: true,
-                    icon: None,
-                },
-            ],
-            ui.pairing_focus,
-            false,
-        );
+        let (title, buttons) = pairing_words(ui);
+        let rows: Vec<SheetRow> = buttons
+            .iter()
+            .map(|label| SheetRow {
+                label,
+                detail: "",
+                enabled: true,
+                icon: None,
+            })
+            .collect();
+        components::dialog(c, title, pair, &rows, ui.pairing_focus, false);
     } else if let Some(k) = &ui.keyboard {
         crate::keyboard::draw(c, ui, m, tracks, k);
     } else if m.navigation.modal.is_some() {

@@ -142,15 +142,15 @@ pub(crate) fn bluetooth_view(s: &bluetooth::Status) -> BluetoothView {
 
 /// The pairing dialog's words for the radio daemon's question (`Pairing::display`): a number to
 /// compare, a code to type on the other device, or a plain yes. `answered`: the daemon said
-/// yes already, the rest is done on the other device.
+/// yes already, the rest is done on the other device and the dialog has no button.
 pub(crate) fn pairing_prompt(name: &str, display: &str, answered: bool) -> String {
     let number = display
         .strip_prefix("Confirm ")
         .filter(|n| n.bytes().all(|b| b.is_ascii_digit()));
     if answered {
         return match number {
-            Some(number) => format!("Confirm on {name} if it shows code {number}."),
-            None => format!("{display} on {name}."),
+            Some(number) => format!("Confirm on {name} if it shows code {number}. Back cancels."),
+            None => format!("{display} on {name}. Back cancels."),
         };
     }
     if let Some(number) = number {
@@ -210,11 +210,11 @@ mod tests {
         );
         assert_eq!(
             pairing_prompt("Car", "Confirm 123456", true),
-            "Confirm on Car if it shows code 123456."
+            "Confirm on Car if it shows code 123456. Back cancels."
         );
         assert_eq!(
             pairing_prompt("Car", "Type PIN 1234", true),
-            "Type PIN 1234 on Car."
+            "Type PIN 1234 on Car. Back cancels."
         );
         for plain in ["Confirm pairing", "Allow audio device?"] {
             assert_eq!(
