@@ -1206,10 +1206,10 @@ impl MainLoop {
             for request in player.actions.try_iter().take(8) {
                 let effect = match request.semantic(&rt.model) {
                     Some(action) => Some(rt.ui.model_action(&mut rt.model, action)),
-                    None => request.setting(&rt.model),
+                    None => request.effect(&rt.model),
                 };
                 if let Some(effect) = effect {
-                    // A shuffle or repeat from the remote shows on screen too.
+                    // What the remote changes shows on screen too.
                     rt.dirty.mark_render();
                     if let Err(error) = rt.effect(effect) {
                         rt.fail("avrcp", error);

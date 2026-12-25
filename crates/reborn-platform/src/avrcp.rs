@@ -7,7 +7,7 @@ use dbus::{
     message::MatchRule,
     Message, Path,
 };
-use reborn_core::{Action, AppModel, Effect, PlaybackState, RepeatMode, ShuffleMode};
+use reborn_core::{Action, AppModel, Effect, PlaybackState, QueueEntryId, RepeatMode, ShuffleMode};
 use reborn_observability::{HealthState, Observer};
 use std::{
     collections::HashMap,
@@ -30,6 +30,82 @@ const SEEK_US: u64 = 2_000_000;
 /// While a book plays at another speed it drifts from BlueZ's clock all the time, so it is
 /// corrected only this far off (and at a pause).
 const PACED_SEEK_US: u64 = 10_000_000;
+/// The most queue entries a remote is given. The window over a longer queue moves in steps, so
+/// the list does not change with every song.
+const LIST: usize = 1000;
+const LIST_STEP: usize = 250;
+
+/// A queue entry as Y2Linux's BlueZ takes it: id, title, artist, album, genre, length in ms.
+type Listed = (u64, String, String, String, String, u32);
+
+/// A station or a book has no list: its queue is not what a remote could pick from.
+fn listable(model: &AppModel) -> bool {
+    model.current().is_some_and(|t| !t.is_radio()) && model.book_part().is_none()
+}
+
+/// The id a remote knows an entry by: the entry's, with the track's above it. Entry ids start
+/// again with a new queue, and a pick from a list of the old one must not play something else.
+fn listed_uid(entry: QueueEntryId, track: i64) -> u64 {
+    (track as u64) << 32 | (entry.0 & 0xffff_ffff)
+}
+
+/// Where the entry a remote means is in the queue, if it still is.
+fn listed_position(model: &AppModel, uid: u64) -> Option<usize> {
+    let mut entries = model.queue_entry_ids.iter().zip(&model.queue);
+    listable(model)
+        .then(|| entries.position(|(entry, track)| listed_uid(*entry, track.id) == uid))
+        .flatten()
+}
+
+/// The queue as the remote lists it; empty for a station or a book, which have no such list.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Queue {
+    /// Entry and track ids, to see a change without building the list again.
+    ids: Vec<(u64, i64)>,
+    items: Vec<Listed>,
+}
+impl Queue {
+    /// `last` again while the same entries are wanted, otherwise read anew.
+    fn read(model: &AppModel, last: &Arc<Queue>) -> Arc<Queue> {
+        let len = if listable(model) {
+            model.queue.len().min(model.queue_entry_ids.len())
+        } else {
+            0
+        };
+        let start = (model.queue_position / LIST_STEP).saturating_sub(1) * LIST_STEP;
+        let start = start.min(len.saturating_sub(LIST));
+        let window = start..len.min(start + LIST);
+        let entries = || {
+            model.queue_entry_ids[window.clone()]
+                .iter()
+                .zip(&model.queue[window.clone()])
+        };
+        if entries()
+            .map(|(entry, track)| (entry.0, track.id))
+            .eq(last.ids.iter().copied())
+        {
+            return last.clone();
+        }
+        // Short enough for a list; BlueZ drops what a remote's small messages cannot carry.
+        let short = |s: &str| s.chars().take(64).collect::<String>();
+        Arc::new(Queue {
+            ids: entries().map(|(e, t)| (e.0, t.id)).collect(),
+            items: entries()
+                .map(|(entry, t)| {
+                    let length = u32::try_from(t.duration_ms).unwrap_or(u32::MAX);
+                    (
+                        listed_uid(*entry, t.id),
+                        short(&t.title),
+                        short(&t.artist),
+                        short(&t.album),
+                        short(&t.genre),
+                        length,
+                    )
+                })
+                .collect(),
+        })
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteAction {
@@ -40,6 +116,8 @@ pub enum RemoteAction {
     Previous,
     Shuffle(bool),
     Repeat(RepeatMode),
+    /// Play the queue entry with this id, picked from the remote's list.
+    PlayEntry(u64),
 }
 impl RemoteAction {
     pub fn semantic(self, model: &AppModel) -> Option<Action> {
@@ -53,15 +131,24 @@ impl RemoteAction {
             Self::Play | Self::Pause | Self::Toggle => Some(Action::PlayPause),
             Self::Next => Some(Action::NextTrack),
             Self::Previous => Some(Action::PreviousTrack),
+            // The entry under way: picking it resumes. Another one is `effect`'s.
+            Self::PlayEntry(uid) => (!active
+                && listed_position(model, uid) == Some(model.queue_position))
+            .then_some(Action::PlayPause),
             Self::Shuffle(_) | Self::Repeat(_) => None,
         }
     }
-    /// The setting a remote asks to change. BlueZ passes a value on only when it differs from
-    /// the one it was told, so asking for "on" (or repeat all) while that is set is the remote's
-    /// "group", which Reborn has not: it counts as the next step, off, or a remote going through
-    /// the values would stay there. On is song shuffle; albums are chosen on the player.
-    pub fn setting(self, model: &AppModel) -> Option<Effect> {
+    /// What a remote asks for beyond the buttons: another queue entry, or a setting. BlueZ passes a
+    /// value on only when it differs from the one it was told, so asking for "on" (or repeat all)
+    /// while that is set is the remote's "group", which Reborn has not: it counts as the next step,
+    /// off, or a remote going through the values would stay there. On is song shuffle; albums are
+    /// chosen on the player.
+    pub fn effect(self, model: &AppModel) -> Option<Effect> {
         match self {
+            Self::PlayEntry(uid) => {
+                let index = listed_position(model, uid)?;
+                (index != model.queue_position).then_some(Effect::PlayQueue(index))
+            }
             Self::Shuffle(on) => {
                 let was_on = model.settings.shuffle_mode() != ShuffleMode::Off;
                 let mode = if on && !was_on {
@@ -123,6 +210,9 @@ pub struct View {
     genre: String,
     shuffle: bool,
     repeat: RepeatMode,
+    /// The current entry's id in the list, 0 without one.
+    uid: u64,
+    queue: Arc<Queue>,
 }
 impl Default for View {
     fn default() -> Self {
@@ -131,6 +221,10 @@ impl Default for View {
 }
 impl View {
     pub fn model(model: &AppModel) -> Self {
+        Self::read(model, &Arc::default())
+    }
+    /// The model's view; an unchanged list is taken over from `queue`.
+    fn read(model: &AppModel, queue: &Arc<Queue>) -> Self {
         let track = model.current();
         let bounded = |s: &str| s.chars().take(256).collect::<String>();
         let mut view = Self::track(model, track, bounded);
@@ -157,6 +251,11 @@ impl View {
                 // A new chapter is a new item for the remote.
                 view.track = track.map(|t| t.id.saturating_mul(4096) + at as i64);
             }
+        }
+        view.queue = Queue::read(model, queue);
+        if !view.queue.items.is_empty() {
+            let current = model.current_entry_id().zip(model.current());
+            view.uid = current.map_or(0, |(entry, track)| listed_uid(entry, track.id));
         }
         view.paced = model
             .book_part()
@@ -195,9 +294,23 @@ impl View {
             genre: track.map(|t| bounded(&t.genre)).unwrap_or_default(),
             shuffle: model.settings.shuffle,
             repeat: model.settings.repeat,
+            uid: 0,
+            queue: Arc::default(),
         }
     }
     fn properties(&self) -> PropMap {
+        let mut p = self.player_properties();
+        self.insert_queue(&mut p);
+        p
+    }
+    fn insert_queue(&self, p: &mut PropMap) {
+        p.insert(
+            "y2:Queue".into(),
+            Variant(Box::new(self.queue.items.clone())),
+        );
+    }
+    /// Everything but the list.
+    fn player_properties(&self) -> PropMap {
         let mut metadata = PropMap::new();
         let id = self
             .track
@@ -224,6 +337,9 @@ impl View {
                 "xesam:genre".into(),
                 Variant(Box::new(vec![self.genre.clone()])),
             );
+        }
+        if self.uid != 0 {
+            metadata.insert("y2:uid".into(), Variant(Box::new(self.uid)));
         }
         let mut p = PropMap::new();
         p.insert("Metadata".into(), Variant(Box::new(metadata)));
@@ -257,11 +373,13 @@ impl View {
     fn same_item(&self, other: &Self) -> bool {
         (
             self.track,
+            self.uid,
             self.length_us,
             self.track_number,
             self.track_total,
         ) == (
             other.track,
+            other.uid,
             other.length_us,
             other.track_number,
             other.track_total,
@@ -272,7 +390,7 @@ impl View {
     /// position goes back to 0 and the remote is told), so it goes only when what it says changed:
     /// a new item, or the item's place or the queue's length, which the remote shows too.
     fn changes(&self, last: &Self) -> PropMap {
-        let mut changed = self.properties();
+        let mut changed = self.player_properties();
         changed.retain(|name, _| match name.as_str() {
             "Metadata" => !self.same_item(last),
             "PlaybackStatus" => self.status != last.status,
@@ -283,6 +401,9 @@ impl View {
             "LoopStatus" => self.repeat != last.repeat,
             _ => false,
         });
+        if self.queue != last.queue {
+            self.insert_queue(&mut changed);
+        }
         changed
     }
 }
@@ -343,11 +464,20 @@ impl Told {
 }
 
 impl Update {
-    /// The properties first: new metadata resets the position that `Seeked` then gives.
-    fn send(self, c: &Connection) {
-        if !self.changed.is_empty() {
+    /// The list first and alone: BlueZ takes a signal's properties in any order, and new
+    /// metadata names an entry of the list. Then the others, as new metadata resets the
+    /// position that `Seeked` then gives.
+    fn send(mut self, c: &Connection) {
+        let mut list = PropMap::new();
+        if let Some(queue) = self.changed.remove("y2:Queue") {
+            list.insert("y2:Queue".into(), queue);
+        }
+        for changed in [list, self.changed] {
+            if changed.is_empty() {
+                continue;
+            }
             if let Ok(signal) = Message::new_signal(PLAYER, PROPERTIES, "PropertiesChanged") {
-                let _ = c.send(signal.append3(IFACE, self.changed, Vec::<String>::new()));
+                let _ = c.send(signal.append3(IFACE, changed, Vec::<String>::new()));
             }
         }
         if let Some(position) = self.seeked {
@@ -442,6 +572,9 @@ impl Player {
                             (IFACE, "PlayPause") => Some(RemoteAction::Toggle),
                             (IFACE, "Next") => Some(RemoteAction::Next),
                             (IFACE, "Previous") => Some(RemoteAction::Previous),
+                            (IFACE, "PlayQueueEntry") => {
+                                msg.read1::<u64>().ok().map(RemoteAction::PlayEntry)
+                            }
                             (PROPERTIES, "Set") => requested_setting(&msg),
                             _ => None,
                         };
@@ -590,7 +723,7 @@ impl Player {
     }
     pub fn publish(&self, model: &AppModel) {
         if let Ok(mut shared) = self.view.lock() {
-            let value = View::model(model);
+            let value = View::read(model, &shared.0.queue);
             // Stamped also when nothing changed: a late main loop must not look like a seek.
             shared.1 = Instant::now();
             if shared.0 != value {
@@ -768,28 +901,25 @@ mod tests {
         assert_eq!(names, ["LoopStatus", "Shuffle"]);
         // "On" or "all" again is the remote's third value: the next step is off.
         let off = Some(Effect::SetShuffle(ShuffleMode::Off));
-        assert_eq!(RemoteAction::Shuffle(true).setting(&model), off);
-        assert_eq!(RemoteAction::Shuffle(false).setting(&model), off);
+        assert_eq!(RemoteAction::Shuffle(true).effect(&model), off);
+        assert_eq!(RemoteAction::Shuffle(false).effect(&model), off);
         assert_eq!(
-            RemoteAction::Repeat(RepeatMode::All).setting(&model),
+            RemoteAction::Repeat(RepeatMode::All).effect(&model),
             Some(Effect::SetRepeat(RepeatMode::Off))
         );
         assert_eq!(
-            RemoteAction::Repeat(RepeatMode::Track).setting(&model),
+            RemoteAction::Repeat(RepeatMode::Track).effect(&model),
             Some(Effect::SetRepeat(RepeatMode::Track))
         );
         assert_eq!(RemoteAction::Repeat(RepeatMode::Off).semantic(&model), None);
         model.settings.set_shuffle_mode(ShuffleMode::Off);
         model.settings.repeat = RepeatMode::Track;
-        assert_eq!(RemoteAction::Shuffle(false).setting(&model), None);
+        assert_eq!(RemoteAction::Shuffle(false).effect(&model), None);
         assert_eq!(
-            RemoteAction::Shuffle(true).setting(&model),
+            RemoteAction::Shuffle(true).effect(&model),
             Some(Effect::SetShuffle(ShuffleMode::Songs))
         );
-        assert_eq!(
-            RemoteAction::Repeat(RepeatMode::Track).setting(&model),
-            None
-        );
+        assert_eq!(RemoteAction::Repeat(RepeatMode::Track).effect(&model), None);
         // A station has no place in a queue to show.
         let station = Track {
             source_id: reborn_core::RADIO_SOURCE.into(),
@@ -800,6 +930,98 @@ mod tests {
         let metadata = dbus::arg::prop_cast::<PropMap>(&properties, "Metadata").unwrap();
         assert!(!metadata.contains_key("xesam:trackNumber"));
         assert!(!metadata.contains_key("y2:numberOfTracks"));
+    }
+
+    #[test]
+    fn the_queue_is_listed_and_an_entry_can_be_picked() {
+        use reborn_core::Track;
+        let song = |id| Track {
+            id,
+            title: format!("Song {id}"),
+            duration_ms: 1_000,
+            online: true,
+            ..Default::default()
+        };
+        let mut model = AppModel::default();
+        model
+            .replace_queue(vec![song(7), song(8), song(9)], 0)
+            .unwrap();
+        model.playback = PlaybackState::Playing;
+        let ids = model.queue_entry_ids.iter().zip(&model.queue);
+        let entries: Vec<u64> = ids.map(|(e, t)| listed_uid(*e, t.id)).collect();
+        let view = View::model(&model);
+        let listed: Vec<u64> = view.queue.items.iter().map(|item| item.0).collect();
+        assert_eq!(listed, entries);
+        assert_eq!(view.queue.items[1].1, "Song 8");
+        assert_eq!(view.queue.items[1].5, 1_000);
+        let properties = view.properties();
+        let metadata = dbus::arg::prop_cast::<PropMap>(&properties, "Metadata").unwrap();
+        assert_eq!(
+            dbus::arg::prop_cast::<u64>(metadata, "y2:uid"),
+            Some(&entries[0])
+        );
+        // The list goes to BlueZ only when its entries changed.
+        model.position_ms = 500;
+        let same = View::read(&model, &view.queue);
+        assert!(Arc::ptr_eq(&same.queue, &view.queue));
+        assert!(!same.changes(&view).contains_key("y2:Queue"));
+        model.replace_queue(vec![song(7), song(9)], 0).unwrap();
+        let edited = View::read(&model, &view.queue);
+        assert!(edited.changes(&view).contains_key("y2:Queue"));
+
+        // Another entry is played; the current one only resumes.
+        model
+            .replace_queue(vec![song(7), song(8), song(9)], 0)
+            .unwrap();
+        let pick = |index: usize| RemoteAction::PlayEntry(entries[index]);
+        assert_eq!(pick(2).effect(&model), Some(Effect::PlayQueue(2)));
+        assert_eq!(pick(2).semantic(&model), None);
+        assert_eq!(pick(0).effect(&model), None);
+        assert_eq!(pick(0).semantic(&model), None, "playing already");
+        model.playback = PlaybackState::Paused;
+        assert_eq!(pick(0).semantic(&model), Some(Action::PlayPause));
+        assert_eq!(RemoteAction::PlayEntry(999).effect(&model), None);
+
+        // A station has no list.
+        let station = Track {
+            source_id: reborn_core::RADIO_SOURCE.into(),
+            ..song(-1)
+        };
+        model.replace_queue(vec![station], 0).unwrap();
+        let radio = View::model(&model);
+        assert!(radio.queue.items.is_empty());
+        assert_eq!(radio.uid, 0);
+        assert_eq!(pick(2).effect(&model), None);
+        // Another queue numbers its entries the same way; an old pick means nothing there.
+        model
+            .replace_queue(vec![song(17), song(18), song(19)], 0)
+            .unwrap();
+        assert_eq!(pick(2).effect(&model), None);
+    }
+
+    #[test]
+    fn a_long_queue_is_listed_through_a_window() {
+        let songs = (0..2_000)
+            .map(|id| reborn_core::Track {
+                id,
+                online: true,
+                ..Default::default()
+            })
+            .collect();
+        let mut model = AppModel::default();
+        model.replace_queue(songs, 0).unwrap();
+        let mut queue = Arc::new(Queue::default());
+        let mut first_at = |position| {
+            model.queue_position = position;
+            let next = Queue::read(&model, &queue);
+            let moved = !Arc::ptr_eq(&next, &queue);
+            queue = next;
+            (queue.ids[0].1, queue.items.len(), moved)
+        };
+        assert_eq!(first_at(0), (0, 1_000, true));
+        assert_eq!(first_at(499), (0, 1_000, false));
+        assert_eq!(first_at(700), (250, 1_000, true));
+        assert_eq!(first_at(1_999), (1_000, 1_000, true));
     }
 
     #[test]
@@ -954,6 +1176,9 @@ mod tests {
                             proxy.method_call(PROPERTIES, "Set", (IFACE, &method, Variant("Track")))
                         };
                         value.map(|()| "ok".into()).map_err(|e| e.to_string())
+                    } else if method == "PlayQueueEntry" {
+                        let value: Result<(), _> = proxy.method_call(IFACE, &method, (1u64,));
+                        value.map(|()| "ok".into()).map_err(|e| e.to_string())
                     } else if method == "GetAll" {
                         let value: Result<(PropMap,), _> = proxy.method_call(
                             "org.freedesktop.DBus.Properties",
@@ -1054,10 +1279,23 @@ mod tests {
             signals.recv_timeout(Duration::from_secs(3)).unwrap().0,
             "Seeked"
         );
+        // A new queue is told before the metadata that names one of its entries.
+        let other = |id| reborn_core::Track {
+            id,
+            online: true,
+            ..Default::default()
+        };
+        model.replace_queue(vec![other(2), other(3)], 0).unwrap();
+        player.publish(&model);
+        let first = signals.recv_timeout(Duration::from_secs(3)).unwrap().1;
+        assert_eq!(first, vec!["y2:Queue".to_owned()]);
+        let next = signals.recv_timeout(Duration::from_secs(3)).unwrap().1;
+        assert!(next.contains(&"Metadata".to_owned()), "{next:?}");
         // The remote's shuffle and repeat arrive as property writes.
         for (name, wanted) in [
             ("Shuffle", RemoteAction::Shuffle(true)),
             ("LoopStatus", RemoteAction::Repeat(RepeatMode::Track)),
+            ("PlayQueueEntry", RemoteAction::PlayEntry(1)),
         ] {
             requests.send((owner.clone(), name.into())).unwrap();
             answers
