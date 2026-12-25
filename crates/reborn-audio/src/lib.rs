@@ -1,5 +1,7 @@
+mod hires_health;
 mod native;
 mod wired_rates;
+pub use hires_health::hires_broken;
 pub use native::{initialize_logging, wired_configure, wired_device, wired_epoch, AlsaSink};
 use reborn_core::{AudioOutput, BluetoothPcm, PcmFormat};
 pub use reborn_platform::audio_policy::{
