@@ -1,3 +1,3 @@
 # Copy of Y2Linux platform/crates/y2p-contract made by tools/production/release.py sync-contract; edit it there.
-y2linux_commit 1cfb93352fd35ad0229561e4c675c563d8a53385
-tree_sha256 2578991334a80f26d23aa10588f568752b1b2cde2928d637e8332a9f80ec44ba
+y2linux_commit 4eac97a984e258d1b7a2930b095291e11fa23986
+tree_sha256 c8b90ecfbd7629032577cff10c004fee440ab0fa67e4f59775f66e982c049649

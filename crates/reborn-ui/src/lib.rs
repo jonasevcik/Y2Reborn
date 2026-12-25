@@ -848,6 +848,7 @@ fn confirm_action(name: &str) -> Option<ConfirmAction> {
         "forget_wifi" => ConfirmAction::ForgetAllWifi,
         "forget_bluetooth" => ConfirmAction::ForgetAllBluetooth,
         "clear_cache" => ConfirmAction::ClearCache,
+        "hires" => ConfirmAction::HiresOutput,
         "update_apply" | "update_cancel" | "update_rollback" | "storage_benchmark"
         | "library_benchmark" | "internal_setup" | "sd_repair" => {
             ConfirmAction::Platform(platform_task(name))
@@ -864,7 +865,7 @@ pub(crate) fn confirm_is_danger(action: ConfirmAction) -> bool {
         if !matches!(task, PlatformTask::InternalStorageSetup | PlatformTask::SdRepair))
         && !matches!(
             action,
-            ConfirmAction::KeepButtons | ConfirmAction::VoiceModel
+            ConfirmAction::KeepButtons | ConfirmAction::VoiceModel | ConfirmAction::HiresOutput
         )
 }
 
@@ -891,6 +892,7 @@ fn confirm_label(action: ConfirmAction) -> &'static str {
         ConfirmAction::LoudVolume => "Raise Volume",
         ConfirmAction::KeepButtons => "Keep",
         ConfirmAction::VoiceModel => "Download",
+        ConfirmAction::HiresOutput => "Turn On",
         ConfirmAction::Platform(_) => "Run",
     }
 }
@@ -973,6 +975,12 @@ fn confirm_copy(action: ConfirmAction) -> (&'static str, &'static str) {
         ),
         // Worded by `voice_download_copy`, which knows what is missing.
         ConfirmAction::VoiceModel => ("Download Voice Search?", ""),
+        ConfirmAction::HiresOutput => (
+            "Turn On 24-bit Playback?",
+            "Experimental. Songs deeper than 16 bits play in full resolution on the headphone \
+             jack. While they play, Wi-Fi stays off; it comes back when playback stops. \
+             It also uses more battery.",
+        ),
         ConfirmAction::LoudVolume => (
             "Raise the Volume?",
             "Listening at high volume for a long time can damage your hearing. This is asked again after 20 hours of loud listening.",

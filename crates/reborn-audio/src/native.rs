@@ -278,11 +278,31 @@ pub struct AlsaSink {
     log: Observer,
     correlation: u64,
     pacing: WritePacing,
+    /// The 24-bit sink's recent xruns (`None` on every other sink).
+    hires_xruns: Option<crate::hires_health::Xruns>,
 }
 impl AlsaSink {
-    /// The wired sink, always at `WIRED_RATE` (the decoder converts).
+    /// The wired sink at the default rate, `WIRED_RATE` (the decoder converts).
     pub fn plan(
         output: &AudioOutput,
+        log: Observer,
+        id: u64,
+    ) -> Result<(SinkSpec, Parameters), String> {
+        Self::plan_for(output, crate::WIRED_RATE, 0, false, log, id)
+    }
+    /// The wired sink for a source at `source_rate` and `source_bits` deep (0: unknown): at its
+    /// family's rate (`wired_rate`; the decoder converts the rest). A kernel that refuses 48 kHz
+    /// (44.1 kHz only before Y2Linux's native 48 kHz) gets 44.1 kHz instead, remembered for the
+    /// rest of the run.
+    ///
+    /// With `hires` (the experimental 24-bit output is on), a source deeper than 16 bits gets
+    /// the platform's 24-bit PCM instead, when it offers one at that rate; if that PCM cannot be
+    /// planned the standard sink is planned as if it were off, and the stream plays on it.
+    pub fn plan_for(
+        output: &AudioOutput,
+        source_rate: u32,
+        source_bits: u32,
+        hires: bool,
         log: Observer,
         id: u64,
     ) -> Result<(SinkSpec, Parameters), String> {
@@ -290,17 +310,84 @@ impl AlsaSink {
         if !wired {
             return Err("Bluetooth sink requires an observed BlueALSA PCM object".into());
         }
-        Self::plan_named(
-            &device,
-            output.clone(),
-            crate::WIRED_RATE,
-            wired,
-            PcmFormat::S32LE,
-            false,
-            None,
-            log,
-            id,
-        )
+        let rate = crate::wired_rate(source_rate);
+        let offer = (hires && !crate::hires_broken())
+            .then(reborn_platform::audio_policy::profile)
+            .flatten()
+            .filter(|offer| offer.rates.contains(&rate));
+        let mut refused_hires = false;
+        if let Some(offer) = offer.as_ref().filter(|_| source_bits > 16) {
+            match Self::plan_named(
+                &offer.device,
+                output.clone(),
+                rate,
+                wired,
+                PcmFormat::S24LE,
+                true,
+                true,
+                None,
+                log.clone(),
+                id,
+            ) {
+                Ok((mut spec, params)) => {
+                    spec.hires_wanted = hires;
+                    return Ok((spec, params));
+                }
+                Err(refused) => {
+                    refused_hires = true;
+                    log.emit(
+                        Level::Warn,
+                        "alsa",
+                        "hires_plan_failed",
+                        &refused,
+                        Some(id),
+                        json!({"device":offer.device,"rate":rate,"source_bits":source_bits}),
+                    );
+                }
+            }
+        }
+        let plan = |rate| {
+            Self::plan_named(
+                &device,
+                output.clone(),
+                rate,
+                wired,
+                PcmFormat::S32LE,
+                false,
+                false,
+                None,
+                log.clone(),
+                id,
+            )
+        };
+        let planned = match plan(rate) {
+            Err(refused) if rate != crate::WIRED_RATE => {
+                // Only a 44.1 kHz plan that works proves the rate was the problem (not, say,
+                // a busy device).
+                let planned = plan(crate::WIRED_RATE)?;
+                crate::wired_rates::note_48k_refused();
+                log.emit(
+                    Level::Warn,
+                    "alsa",
+                    "wired_rate_fallback",
+                    &refused,
+                    Some(id),
+                    json!({
+                        "requested_rate": rate,
+                        "rate": crate::WIRED_RATE,
+                        "source_rate": source_rate,
+                    }),
+                );
+                planned
+            }
+            planned => planned?,
+        };
+        let (mut spec, params) = planned;
+        // The 24-bit output was on: a deeper source later in the queue belongs on it, so this
+        // sink does not carry that on (`SinkSpec::fits_track`). Unless it was just refused: then
+        // the queue plays on here, gapless.
+        spec.hires_wanted = hires && !refused_hires;
+        Ok((spec, params))
     }
     pub fn plan_bluetooth(
         output: &AudioOutput,
@@ -347,6 +434,8 @@ impl AlsaSink {
             fallback: false,
             fallback_reason: String::new(),
             speaker: false,
+            hires: false,
+            hires_wanted: false,
         };
         spec.validate_bluetooth_observation(pcm)?;
         let params = Parameters {
@@ -381,6 +470,7 @@ impl AlsaSink {
         wired: bool,
         preferred: PcmFormat,
         strict_format: bool,
+        hires: bool,
         observed: Option<&BluetoothPcm>,
         log: Observer,
         id: u64,
@@ -394,7 +484,9 @@ impl AlsaSink {
                 name.as_ptr(),
                 rate,
                 native_format(preferred),
-                i32::from(wired),
+                // 2: the 24-bit PCM, whose formats and rates the caller took from the platform's
+                // offer; 1: the standard wired PCM, held to the audio policy file.
+                if hires { 2 } else { i32::from(wired) },
                 i32::from(strict_format),
                 &mut raw,
             )
@@ -448,6 +540,8 @@ impl AlsaSink {
             fallback: raw.fallback != 0,
             fallback_reason: text(&raw.fallback_reason),
             speaker: false,
+            hires,
+            hires_wanted: false,
         };
         let params = parameters(&raw, Some(&spec))?;
         if let Some(observed) = observed {
@@ -588,6 +682,9 @@ impl AlsaSink {
                 partial: wired,
                 waiting: false,
             },
+            hires_xruns: planned
+                .filter(|spec| spec.hires)
+                .map(|_| Default::default()),
         })
     }
     fn write_error(&mut self, n: c_int) -> Result<usize, String> {
@@ -609,6 +706,11 @@ impl AlsaSink {
                 Some(self.correlation),
                 json!({"native_code":n,"recovery_attempted":true}),
             );
+            let now = std::time::Instant::now();
+            if (self.hires_xruns.as_mut()).is_some_and(|xruns| xruns.too_many(now)) {
+                crate::hires_health::note_hires_broken();
+                return Err("24-bit output keeps stopping; it is off until a restart".into());
+            }
             // SAFETY: recovery mutates only this uniquely borrowed PCM context.
             let r = unsafe { rb_sink_recover(self.raw.as_ptr(), n) };
             if r >= 0 {
@@ -894,6 +996,7 @@ mod format_tests {
                 false,
                 PcmFormat::S16LE,
                 true,
+                false,
                 None,
                 log.clone(),
                 1,
@@ -964,6 +1067,7 @@ mod format_tests {
             false,
             PcmFormat::S32LE,
             true,
+            false,
             None,
             log.clone(),
             1,
