@@ -271,6 +271,8 @@ pub struct BluetoothDeviceView {
     pub connecting: bool,
     /// Connects by itself when it comes back (Y2Reborn #78: off for a TV that is always on).
     pub auto_connect: bool,
+    /// The headphones' own battery in percent, when they report it.
+    pub battery: Option<u8>,
 }
 
 impl BluetoothDeviceView {

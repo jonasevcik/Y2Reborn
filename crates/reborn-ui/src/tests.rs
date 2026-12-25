@@ -133,6 +133,7 @@ fn radio_bluetooth() -> BluetoothView {
             codec: Some("SBC".into()),
             connecting: false,
             auto_connect: true,
+            battery: None,
         }],
         ..Default::default()
     }
@@ -2992,6 +2993,36 @@ fn bluetooth_device_states_and_select_actions() {
             operation: "pair".into()
         }
     );
+}
+
+#[test]
+fn a_connected_headset_shows_a_battery_after_connected_only_when_known() {
+    let mut ui = radios();
+    let mut m = app(Screen::Bluetooth);
+    m.output = AudioOutput::Bluetooth("AA".into());
+    let tracks = m.library.tracks.clone();
+    // Like a Mac's Bluetooth settings: "Connected – [battery] 80%"; the row's text stays "Connected".
+    let plain = ui.draw(&m, &tracks, false);
+    assert_eq!(ui.rows(&m, &tracks)[1].secondary, "Connected");
+    assert!(!drawn_text(&plain).contains('%'));
+    ui.bluetooth.devices[0].battery = Some(80);
+    let shown = ui.draw(&m, &tracks, false);
+    assert_eq!(ui.rows(&m, &tracks)[1].secondary, "Connected");
+    let text = drawn_text(&shown);
+    assert!(text.contains("80%"), "{text}");
+    assert!(text.contains('–'), "{text}");
+    // The glyph's fill: 80 % of the 14 px inside an 18 px body, 6 px tall.
+    let fill = |q: &[reborn_graphics::Quad]| q.iter().filter(|q| q.w == 11. && q.h == 6.).count();
+    assert_eq!(fill(&shown), fill(&plain) + 1);
+    // A level out of range is never shown.
+    ui.bluetooth.devices[0].battery = Some(200);
+    let wild = ui.draw(&m, &tracks, false);
+    assert!(!drawn_text(&wild).contains('%'));
+    assert_eq!(wild.len(), plain.len());
+    // Headphones that are not connected show none either.
+    ui.bluetooth.devices[0].battery = Some(80);
+    ui.bluetooth.devices[0].connected = false;
+    assert!(!drawn_text(&ui.draw(&m, &tracks, false)).contains('%'));
 }
 
 #[test]
