@@ -155,7 +155,7 @@ impl Ui {
             return match action {
                 Action::Select => {
                     self.pairing = None;
-                    Effect::ConfirmPairing(self.pairing_focus == 0)
+                    self.answer_pairing(self.pairing_focus == 0)
                 }
                 Action::WheelClockwise(_) | Action::NavigateDown => {
                     self.pairing_focus = 1;
@@ -167,7 +167,7 @@ impl Ui {
                 }
                 Action::Back => {
                     self.pairing = None;
-                    Effect::ConfirmPairing(false)
+                    self.answer_pairing(false)
                 }
                 _ => Effect::None,
             };

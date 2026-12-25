@@ -4296,7 +4296,9 @@ fn bluetooth_pairing_shows_progress_and_a_failure_offers_try_again() {
     ui.observe(&m);
     assert!(matches!(ui.alert, Some(Alert::BluetoothFailed { .. })));
     assert!(ui.bluetooth_busy().is_none());
-    assert!(drawn_text(&ui.draw(&m, &m.library.tracks, false)).contains("Couldn't Connect"));
+    let shown = drawn_text(&ui.draw(&m, &m.library.tracks, false));
+    assert!(shown.contains("Couldn't Pair"), "{shown}");
+    assert!(shown.contains("Couldn't complete that."), "{shown}");
     // Cancel is the first button; Try again repeats the same operation.
     assert_eq!(ui.alert_focus(), 1);
     ui.model_action(&mut m, Action::WheelCounterClockwise(1));
@@ -10666,4 +10668,127 @@ fn confirmation_copy_fits_the_dialog() {
             "{title} {body}"
         );
     }
+}
+
+/// A car pairing failed again and again because every further press sent another Pair, which
+/// ended the one under way.
+#[test]
+fn a_press_on_a_device_that_is_pairing_sends_nothing() {
+    let mut ui = radios();
+    ui.bluetooth.devices.push(BluetoothDeviceView {
+        path: "/bt/new".into(),
+        address: "NN".into(),
+        name: "New Car".into(),
+        ..Default::default()
+    });
+    let mut m = app(Screen::Bluetooth);
+    let pair = Effect::BluetoothDevice {
+        path: "/bt/new".into(),
+        operation: "pair".into(),
+    };
+    assert_eq!(select_key(&mut ui, &mut m, "bt_device:/bt/new"), pair);
+    assert_eq!(
+        select_key(&mut ui, &mut m, "bt_device:/bt/new"),
+        Effect::None
+    );
+    // Nor from the device's menu.
+    ui.model_action(&mut m, Action::ContextMenu);
+    assert_eq!(ui.model_action(&mut m, Action::Select), Effect::None);
+    // Nor once the link is up: BlueZ shows that before the pairing is saved.
+    ui.bluetooth.devices.last_mut().unwrap().connected = true;
+    ui.observe(&m);
+    assert_eq!(
+        select_key(&mut ui, &mut m, "bt_device:/bt/new"),
+        Effect::None
+    );
+}
+
+/// The radio daemon reports no failure for a code the owner refused.
+#[test]
+fn a_refused_code_lets_the_device_be_pressed_again() {
+    let mut ui = radios();
+    ui.bluetooth.devices.push(BluetoothDeviceView {
+        path: "/bt/new".into(),
+        address: "NN".into(),
+        name: "New Car".into(),
+        ..Default::default()
+    });
+    let mut m = app(Screen::Bluetooth);
+    let pair = select_key(&mut ui, &mut m, "bt_device:/bt/new");
+    ui.pairing = Some("New Car shows code 123456.".into());
+    assert_eq!(
+        ui.model_action(&mut m, Action::Back),
+        Effect::ConfirmPairing(false)
+    );
+    assert_eq!(select_key(&mut ui, &mut m, "bt_device:/bt/new"), pair);
+}
+
+#[test]
+fn a_code_question_takes_the_place_of_the_failure_box() {
+    let mut ui = radios();
+    let m = app(Screen::Bluetooth);
+    ui.alert = Some(Alert::BluetoothFailed {
+        path: "/bt/new".into(),
+        name: "New Car".into(),
+        operation: "pair".into(),
+    });
+    ui.pairing = Some("New Car shows code 123456.".into());
+    assert!(ui.observe(&m), "redrawn");
+    assert!(ui.alert.is_none());
+    let shown = drawn_text(&ui.draw(&m, &m.library.tracks, false));
+    assert!(shown.contains("123456"), "{shown}");
+}
+
+/// Once the pairing is saved, what can still fail is the connect: "Try Again" after that must
+/// not pair again, which would remove the new pairing.
+#[test]
+fn a_connect_that_fails_after_pairing_is_retried_as_a_connect() {
+    let mut ui = radios();
+    ui.bluetooth.devices.push(BluetoothDeviceView {
+        path: "/bt/new".into(),
+        address: "NN".into(),
+        name: "New Car".into(),
+        ..Default::default()
+    });
+    let mut m = app(Screen::Bluetooth);
+    select_key(&mut ui, &mut m, "bt_device:/bt/new");
+    let car = ui.bluetooth.devices.last_mut().unwrap();
+    (car.paired, car.bonded) = (true, true);
+    ui.observe(&m);
+    assert_eq!(ui.bluetooth_busy(), Some(("New Car", "connect")));
+    ui.bluetooth.problem = Some("Couldn't connect to New Car.".into());
+    ui.bt_busy.as_mut().unwrap().3 = Instant::now() - Duration::from_secs(2);
+    ui.observe(&m);
+    assert!(drawn_text(&ui.draw(&m, &m.library.tracks, false)).contains("Couldn't Connect"));
+    assert_eq!(
+        ui.model_action(&mut m, Action::Select),
+        Effect::BluetoothDevice {
+            path: "/bt/new".into(),
+            operation: "connect".into()
+        }
+    );
+}
+
+/// What Bluetooth going off (also for a sleep) or a forgotten device ended takes presses again.
+#[test]
+fn a_press_works_again_once_nothing_is_under_way() {
+    let mut ui = radios();
+    ui.bluetooth.devices.push(BluetoothDeviceView {
+        path: "/bt/old".into(),
+        address: "OO".into(),
+        name: "Old Speaker".into(),
+        paired: true,
+        bonded: true,
+        ..Default::default()
+    });
+    let mut m = app(Screen::Bluetooth);
+    select_key(&mut ui, &mut m, "bt_device:/bt/old");
+    ui.bluetooth.powered = false;
+    ui.observe(&m);
+    assert!(ui.bluetooth_busy().is_none(), "Bluetooth went off");
+    ui.bluetooth.powered = true;
+    select_key(&mut ui, &mut m, "bt_device:/bt/old");
+    ui.bluetooth.devices.pop();
+    ui.observe(&m);
+    assert!(ui.bluetooth_busy().is_none(), "the device was forgotten");
 }
