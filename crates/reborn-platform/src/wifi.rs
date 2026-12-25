@@ -233,6 +233,10 @@ impl Paths {
     }
     /// Wi-Fi off and on once, as the owner's switch does it; the owner's choice stays as it is.
     fn restart(&self) -> Result<(), String> {
+        // Off and on would run Wi-Fi under a 24-bit stream.
+        if held() {
+            return Err(HELD_REASON.into());
+        }
         let real = self.rfkill == Path::new("/sys/class/rfkill");
         if real {
             use y2p_contract::radiod::{Message, Request};
@@ -441,6 +445,10 @@ pub fn radio(on: bool, persist: bool) -> Result<(), String> {
 pub fn held() -> bool {
     HOLD.load(Ordering::Acquire) != NOT_HELD
 }
+/// Whether the end of the hold brings Wi-Fi back.
+pub fn held_restores() -> bool {
+    HOLD.load(Ordering::Acquire) == HELD_RESTORE
+}
 /// Switch Wi-Fi off for the 24-bit playback, without touching the owner's saved choice, and keep
 /// it off (`radio(true, _)` is refused) until `release_hold`. `idle_off`: this player had switched
 /// it off for idleness. Holding again switches it off again (a wake from sleep restores the radios
@@ -458,6 +466,14 @@ impl Paths {
     /// that has not brought it back yet, the radio daemon waiting for a headset): the hold's
     /// switch-off clears what the daemon wants, so nothing else would bring it back.
     fn hold_off(&self, hold: &AtomicU8, idle_off: bool) -> Result<(), String> {
+        // Already held and still down (the next song): no switch, and no wait on the UI thread.
+        // A wake that brought the radios back shows as powered and is switched off again below.
+        if hold.load(Ordering::Acquire) != NOT_HELD
+            && self.power() == Some(false)
+            && self.function_is_down()
+        {
+            return Ok(());
+        }
         let restore = idle_off || self.chosen() || self.power().unwrap_or(false);
         self.radio(false, false)?;
         // The interface goes at once, the radio core's Wi-Fi function a fifth of a second later;
@@ -473,6 +489,12 @@ impl Paths {
             Ordering::Acquire,
         );
         Ok(())
+    }
+    /// Whether the radio core's Wi-Fi function is off; true where there is no core to ask.
+    fn function_is_down(&self) -> bool {
+        self.rfkill != Path::new("/sys/class/rfkill")
+            || fs::read_to_string(CONNECTIVITY_STATUS)
+                .is_ok_and(|status| wifi_function_down(&status))
     }
     /// `release_hold` with its own hold.
     fn release_hold(&self, hold: &AtomicU8) -> Result<(), String> {

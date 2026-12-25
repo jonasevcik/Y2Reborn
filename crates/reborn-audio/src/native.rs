@@ -278,6 +278,8 @@ pub struct AlsaSink {
     log: Observer,
     correlation: u64,
     pacing: WritePacing,
+    /// The 24-bit sink's recent xruns (`None` on every other sink).
+    hires_xruns: Option<crate::hires_health::Xruns>,
 }
 impl AlsaSink {
     /// The wired sink at the default rate, `WIRED_RATE` (the decoder converts).
@@ -309,10 +311,11 @@ impl AlsaSink {
             return Err("Bluetooth sink requires an observed BlueALSA PCM object".into());
         }
         let rate = crate::wired_rate(source_rate);
-        let offer = hires
+        let offer = (hires && !crate::hires_broken())
             .then(reborn_platform::audio_policy::profile)
             .flatten()
             .filter(|offer| offer.rates.contains(&rate));
+        let mut refused_hires = false;
         if let Some(offer) = offer.as_ref().filter(|_| source_bits > 16) {
             match Self::plan_named(
                 &offer.device,
@@ -330,14 +333,17 @@ impl AlsaSink {
                     spec.hires_wanted = hires;
                     return Ok((spec, params));
                 }
-                Err(refused) => log.emit(
-                    Level::Warn,
-                    "alsa",
-                    "hires_plan_failed",
-                    &refused,
-                    Some(id),
-                    json!({"device":offer.device,"rate":rate,"source_bits":source_bits}),
-                ),
+                Err(refused) => {
+                    refused_hires = true;
+                    log.emit(
+                        Level::Warn,
+                        "alsa",
+                        "hires_plan_failed",
+                        &refused,
+                        Some(id),
+                        json!({"device":offer.device,"rate":rate,"source_bits":source_bits}),
+                    );
+                }
             }
         }
         let plan = |rate| {
@@ -378,8 +384,9 @@ impl AlsaSink {
         };
         let (mut spec, params) = planned;
         // The 24-bit output was on: a deeper source later in the queue belongs on it, so this
-        // sink does not carry that on (`SinkSpec::fits_track`).
-        spec.hires_wanted = hires;
+        // sink does not carry that on (`SinkSpec::fits_track`). Unless it was just refused: then
+        // the queue plays on here, gapless.
+        spec.hires_wanted = hires && !refused_hires;
         Ok((spec, params))
     }
     pub fn plan_bluetooth(
@@ -675,6 +682,9 @@ impl AlsaSink {
                 partial: wired,
                 waiting: false,
             },
+            hires_xruns: planned
+                .filter(|spec| spec.hires)
+                .map(|_| Default::default()),
         })
     }
     fn write_error(&mut self, n: c_int) -> Result<usize, String> {
@@ -696,6 +706,11 @@ impl AlsaSink {
                 Some(self.correlation),
                 json!({"native_code":n,"recovery_attempted":true}),
             );
+            let now = std::time::Instant::now();
+            if (self.hires_xruns.as_mut()).is_some_and(|xruns| xruns.too_many(now)) {
+                crate::hires_health::note_hires_broken();
+                return Err("24-bit output keeps stopping; it is off until a restart".into());
+            }
             // SAFETY: recovery mutates only this uniquely borrowed PCM context.
             let r = unsafe { rb_sink_recover(self.raw.as_ptr(), n) };
             if r >= 0 {

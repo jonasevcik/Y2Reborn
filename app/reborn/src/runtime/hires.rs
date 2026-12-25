@@ -3,6 +3,18 @@
 //! from before the stream opens until playback ends or moves back to the standard sink).
 use crate::*;
 
+/// Whether the Wi-Fi hold still has a 24-bit stream to protect: the song is on the 24-bit sink,
+/// on the headphone jack, and it plays or is paused with that sink held.
+fn keeps_hold(hires_sink: bool, playback: PlaybackState, held: bool, wired: bool) -> bool {
+    hires_sink
+        && wired
+        && match playback {
+            PlaybackState::Playing | PlaybackState::Buffering => true,
+            PlaybackState::Paused => held,
+            PlaybackState::Stopped | PlaybackState::Error => false,
+        }
+}
+
 impl Runtime {
     /// The 24-bit output may serve a song now: the listener turned it on, the platform offers it
     /// and the sound goes to the headphone jack (the speaker gains nothing from it).
@@ -11,6 +23,7 @@ impl Runtime {
             && self.model.platform.hires_available
             && !speaker
             && matches!(self.model.output, AudioOutput::Wired)
+            && !reborn_audio::hires_broken()
     }
 
     /// How many bits the file at `path` holds per sample; 0 when it cannot say.
@@ -68,14 +81,21 @@ impl Runtime {
         }
     }
 
-    /// The hold ends with the 24-bit playback: nothing is loaded, or the sink is not the 24-bit
-    /// one any more. A pause keeps it while it keeps its sink (`release_hold_with` ends both).
+    /// The hold ends once no 24-bit stream is left to protect (`keeps_hold`). Whatever sink is
+    /// still open then is closed first: Wi-Fi must not run while the 24-bit one is.
     pub(crate) fn hires_tick(&mut self) {
-        if wifi::held()
-            && (!self.hires_sink
-                || self.model.playback == PlaybackState::Stopped
-                || !matches!(self.model.output, AudioOutput::Wired))
+        let wired = matches!(self.model.output, AudioOutput::Wired);
+        let held = self.playback.is_held();
+        if !wifi::held()
+            || self.pending_reconfiguration.is_some()
+            || keeps_hold(self.hires_sink, self.model.playback, held, wired)
         {
+            return;
+        }
+        self.held_since = None;
+        self.model.invalidate();
+        // A sink that does not close in time keeps the hold; the next tick tries again.
+        if self.playback.stop_and_wait(self.model.generation).is_ok() {
             self.hires_sink = false;
             self.hires_release();
         }
@@ -96,10 +116,32 @@ impl Runtime {
             // The song plays on the sink the new setting calls for.
             self.load()?;
         } else if !on {
-            self.hires_sink = false;
-            self.hires_release();
+            // A paused 24-bit stream closes before Wi-Fi comes back.
+            self.release_hold_with(true);
+            self.hires_tick();
         }
         self.dirty.mark_both();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_hold_stays_only_while_a_24_bit_stream_exists() {
+        use PlaybackState::{Buffering, Error, Paused, Playing, Stopped};
+        for state in [Playing, Buffering] {
+            assert!(keeps_hold(true, state, false, true), "{state:?}");
+        }
+        assert!(keeps_hold(true, Paused, true, true));
+        // A released pause, a pause before the song started, a stop and a failure.
+        assert!(!keeps_hold(true, Paused, false, true));
+        assert!(!keeps_hold(true, Stopped, false, true));
+        assert!(!keeps_hold(true, Error, false, true));
+        // Switched to Bluetooth, or the song is on the 16-bit sink.
+        assert!(!keeps_hold(true, Paused, true, false));
+        assert!(!keeps_hold(false, Playing, false, true));
     }
 }
