@@ -24,6 +24,7 @@ pub mod rds_switch;
 pub mod scrobble;
 pub mod share;
 pub mod storage;
+pub mod voice;
 pub mod whats_new;
 pub mod wifi;
 pub mod workload;

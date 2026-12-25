@@ -20,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 mod click;
+pub(crate) use click::{ListeningSound, Sound};
 mod dac_volume;
 mod decode;
 mod media_state;
@@ -209,7 +210,7 @@ enum SinkCommand {
     Stop(Option<SyncSender<()>>),
     /// Stop for the next stream: a wired sink is kept (the reply names it).
     Switch(SyncSender<Option<SinkSpec>>),
-    /// A wheel click is waiting (it wakes a thread with no sink).
+    /// A wheel click or the listening sound is waiting (it wakes a thread with no sink).
     Click,
 }
 enum Stream {
@@ -249,9 +250,12 @@ pub struct Playback {
     /// Paused in place: the audio thread stops writing and pauses the open
     /// device; the decoder waits on the full queue. Resume is instant.
     hold: Arc<AtomicBool>,
-    /// A wheel click for the sink thread (#67), and the wired sink it may open (#77).
-    click: Arc<AtomicBool>,
+    /// A wheel click (#67) or the listening sound for the sink thread (`Sound` as a number, 0:
+    /// none), and the wired sink it may open (#77).
+    click: Arc<AtomicU8>,
     click_spec: Arc<Mutex<Option<SinkSpec>>>,
+    /// Where the last listening sound is: the sink thread says when it ends.
+    listening: Arc<Mutex<Option<ListeningSound>>>,
     upcoming: Arc<Mutex<Option<Upcoming>>>,
     cancel: Option<Cancel>,
     pending_start: Option<PendingStart>,
@@ -322,10 +326,12 @@ impl Playback {
         let meter = crate::meter::Meter::new(levels.clone());
         let hold = Arc::new(AtomicBool::new(false));
         let sink_hold = hold.clone();
-        let click = Arc::new(AtomicBool::new(false));
+        let click = Arc::new(AtomicU8::new(0));
         let sink_click = click.clone();
         let click_spec = Arc::new(Mutex::new(None));
         let sink_click_spec = click_spec.clone();
+        let listening = Arc::new(Mutex::new(None));
+        let sink_listening = listening.clone();
         let upcoming = Arc::new(Mutex::new(None::<Upcoming>));
         let decode_upcoming = upcoming.clone();
         let state = Arc::new(Mutex::new(json!({
@@ -382,6 +388,7 @@ impl Playback {
             sink_hold,
             sink_click,
             sink_click_spec,
+            sink_listening,
             audio_state,
             meter,
             factory,
@@ -403,6 +410,7 @@ impl Playback {
             hold,
             click,
             click_spec,
+            listening,
             upcoming,
             cancel: None,
             pending_start: None,
@@ -552,15 +560,24 @@ impl Playback {
     pub fn is_held(&self) -> bool {
         self.hold.load(Ordering::Acquire)
     }
-    /// One wheel click (#67, #77): in the paused stream, or with `spec` in a wired sink the sink
-    /// thread keeps or opens for it. The first click of a run wakes the idle thread.
-    pub(crate) fn click(&self, spec: Option<SinkSpec>) {
+    /// One wheel click (#67, #77) or the listening sound: in the paused stream, or with `spec` in a
+    /// wired sink the sink thread keeps or opens for it. The first of a run wakes the idle thread.
+    pub(crate) fn cue(&self, spec: Option<SinkSpec>, sound: Sound) {
+        if sound == Sound::Listening {
+            if let Ok(mut listening) = self.listening.lock() {
+                *listening = Some(ListeningSound::Asked(Instant::now()));
+            }
+        }
         if let Ok(mut wanted) = self.click_spec.lock() {
             *wanted = spec;
         }
-        if !self.click.swap(true, Ordering::AcqRel) {
+        if self.click.fetch_max(sound as u8, Ordering::AcqRel) == 0 {
             let _ = self.sink.try_send(SinkCommand::Click);
         }
+    }
+    /// Where the last listening sound is.
+    pub(crate) fn listening_sound(&self) -> Option<ListeningSound> {
+        self.listening.lock().ok().and_then(|listening| *listening)
     }
     /// Left/right balance in dB (negative: the left is louder), live like
     /// the volume.

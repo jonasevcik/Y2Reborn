@@ -1,0 +1,83 @@
+# Ordinary talk and words that are no name: they must never start music or bring up a list (tools/voice/hear.py).
+# Columns: language, sentence. Not here: what is a name in names.tsv ("Hello", "Never mind"), which plays it, as it
+# should.
+cs	Kolik je hodin?
+cs	Jaké bude zítra počasí?
+cs	Zavolej mámě.
+cs	Kde mám klíče?
+cs	Dneska jsem strašně unavený.
+cs	Pojď sem, prosím tě.
+cs	To je dobrý nápad.
+cs	Nevím, co si dám k večeři.
+cs	Zítra jedu do Brna.
+cs	Ještě chvilku počkej.
+cs	Ahoj, jak se máš?
+cs	Kup cestou rohlíky.
+cs	Už jsme skoro doma.
+cs	Vypni to.
+cs	No jo, no.
+cs	Hmm, počkej, něco tam bylo.
+cs	Děkuju moc.
+cs	Ne.
+cs	Pusť něco.
+cs	Já nevím.
+cs	Lednička.
+cs	Víkend.
+cs	Deštník.
+cs	Svačina.
+cs	Tramvaj.
+cs	Motýl.
+cs	Rukavice.
+cs	Kávovar.
+cs	Dobrou noc.
+cs	Mám hlad.
+en	What time is it?
+en	How are you doing today?
+en	Turn off the lights.
+en	Where did I leave my keys?
+en	I need to buy some milk.
+en	Can you call me back later?
+en	It's going to rain tomorrow.
+en	Let's go for a walk.
+en	I'm really tired.
+en	Thank you very much.
+en	Hold on a second.
+en	That sounds like a good idea.
+en	I'll be right back.
+en	Okay.
+en	Stop.
+en	Play something.
+en	What was that?
+en	Excuse me?
+en	No, not that one.
+en	Um, I don't know.
+en	Potato salad.
+en	Refrigerator.
+en	Weekend.
+en	Toothbrush.
+en	Umbrella.
+en	Butterfly.
+en	Breakfast.
+en	Gloves.
+en	Turn up the volume.
+en	See you tomorrow.
+de	Kartoffelsalat
+de	Kühlschrank
+de	Wochenende
+de	Entschuldigung
+de	Butterbrot
+de	Bahnhof
+de	Regenschirm
+de	Feierabend
+de	Schmetterling
+de	Staubsauger
+de	Brötchen
+de	Kaffeemaschine
+de	Wie spät ist es?
+de	Ich habe Hunger.
+de	Wo ist mein Handy?
+de	Mach das Licht aus.
+de	Bis morgen.
+de	Gute Nacht.
+de	Ich komme gleich.
+de	Hast du die Katze gefüttert?

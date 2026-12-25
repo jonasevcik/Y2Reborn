@@ -528,15 +528,20 @@ impl Runtime {
             self.lost_peer = None;
         }
     }
-    /// A wheel click while no music plays (#67, #77): in the paused stream when it is on the
-    /// output the jack calls for, else in a headphone or speaker sink the sink thread keeps (or
-    /// opens) for clicks. Bluetooth never clicks; neither does an empty jack with the speaker off.
+    /// A wheel click while no music plays (#67, #77).
     pub(crate) fn wheel_click(&mut self) {
+        self.cue(crate::playback::Sound::Tick);
+    }
+    /// A wheel click or Voice Search's listening sound while no music plays: in the paused stream
+    /// when it is on the output the jack calls for, else in a headphone or speaker sink the sink
+    /// thread keeps (or opens) for clicks. Bluetooth never plays them; neither does an empty jack
+    /// with the speaker off. False: it was not asked for.
+    pub(crate) fn cue(&mut self, sound: crate::playback::Sound) -> bool {
         let speaker = self.speaker_route();
         if !matches!(self.model.output, AudioOutput::Wired)
             || !(speaker || self.headphones == Some(true))
         {
-            return;
+            return false;
         }
         if self.playback.is_held() && self.model.speaker_active != speaker {
             // Paused on the other output: Play opens anew anyway.
@@ -544,10 +549,13 @@ impl Runtime {
         }
         self.playback.set_volume(self.sink_volume());
         if self.playback.is_held() {
-            self.playback.click(None);
+            self.playback.cue(None, sound);
         } else if let Some(spec) = self.click_spec(speaker) {
-            self.playback.click(Some(spec));
+            self.playback.cue(Some(spec), sound);
+        } else {
+            return false;
         }
+        true
     }
     /// The wired sink a click opens: planned once (a probe of the headphone output, as a start
     /// makes), on the speaker or not.
