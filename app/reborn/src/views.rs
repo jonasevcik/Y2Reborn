@@ -140,6 +140,21 @@ pub(crate) fn bluetooth_view(s: &bluetooth::Status) -> BluetoothView {
     }
 }
 
+/// The pairing dialog's words for the radio daemon's question (`Pairing::display`): a number to
+/// compare, a code to type on the other device, or a plain yes.
+pub(crate) fn pairing_prompt(name: &str, display: &str) -> String {
+    let number = display
+        .strip_prefix("Confirm ")
+        .filter(|n| n.bytes().all(|b| b.is_ascii_digit()));
+    if let Some(number) = number {
+        format!("{name} shows code {number}. Pair only if the code matches.")
+    } else if display.starts_with("Type ") {
+        format!("{display} on {name}, then choose Pair.")
+    } else {
+        format!("{name} asks to connect. Pair only if you expect it.")
+    }
+}
+
 /// Application-owned audio pipeline facts for Diagnostics → Audio.
 pub(crate) fn audio_facts(a: &Value, model: &AppModel) -> Vec<Fact> {
     let shown = |v: &Value| match v {
@@ -170,4 +185,27 @@ pub(crate) fn audio_facts(a: &Value, model: &AppModel) -> Vec<Fact> {
         Fact::new("PCM rate (Hz)", shown(&a["alsa"]["rate"])),
         Fact::new("PCM channels", shown(&a["alsa"]["channels"])),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pairing_prompt;
+
+    #[test]
+    fn a_pairing_question_reads_as_a_sentence() {
+        assert_eq!(
+            pairing_prompt("Car", "Confirm 123456"),
+            "Car shows code 123456. Pair only if the code matches."
+        );
+        assert_eq!(
+            pairing_prompt("Car", "Type PIN 1234"),
+            "Type PIN 1234 on Car, then choose Pair."
+        );
+        for plain in ["Confirm pairing", "Allow audio device?"] {
+            assert_eq!(
+                pairing_prompt("Car", plain),
+                "Car asks to connect. Pair only if you expect it."
+            );
+        }
+    }
 }

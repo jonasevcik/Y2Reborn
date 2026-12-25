@@ -382,14 +382,19 @@ fn skinned_overlays(
     let mut sheet: Option<(String, String, Vec<Item>, usize, bool, bool)> = None;
     if let Some(alert) = &ui.alert {
         sheet = Some(match alert {
-            Alert::BluetoothFailed { name, .. } => (
-                "Couldn't Connect".into(),
-                format!("{name} did not answer. Check that it is on and in range."),
-                vec![Item::new("Cancel", ""), Item::new("Try Again", "")],
-                ui.alert_focus(),
-                false,
-                true,
-            ),
+            Alert::BluetoothFailed {
+                name, operation, ..
+            } => {
+                let (title, body) = bluetooth_failure(ui, name, operation);
+                (
+                    title.into(),
+                    body,
+                    vec![Item::new("Cancel", ""), Item::new("Try Again", "")],
+                    ui.alert_focus(),
+                    false,
+                    true,
+                )
+            }
             Alert::BatteryLow => (
                 "Battery Low".into(),
                 m.platform
@@ -556,6 +561,18 @@ fn skinned_overlays(
     skin::remap(c, at, &skin.palette, ui.cover_accent());
 }
 
+/// The failure dialog's title and words: a pairing has the radio daemon's reason (the other
+/// device may well have answered, and declined).
+fn bluetooth_failure(ui: &Ui, name: &str, operation: &str) -> (&'static str, String) {
+    if operation != "pair" {
+        let body = format!("{name} did not answer. Check that it is on and in range.");
+        return ("Couldn't Connect", body);
+    }
+    let reason = ui.bluetooth.problem.clone();
+    let body = reason.unwrap_or_else(|| format!("Pairing with {name} failed."));
+    ("Couldn't Pair", body)
+}
+
 /// The sheet, dialog or entry surface above the screen, then toasts and the
 /// volume line.
 fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
@@ -567,14 +584,13 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
             icon: None,
         };
         match alert {
-            Alert::BluetoothFailed { name, .. } => components::dialog(
-                c,
-                "Couldn't Connect",
-                &format!("{name} did not answer. Check that it is on and in range."),
-                &[ok("Cancel"), ok("Try Again")],
-                ui.alert_focus(),
-                false,
-            ),
+            Alert::BluetoothFailed {
+                name, operation, ..
+            } => {
+                let (title, body) = bluetooth_failure(ui, name, operation);
+                let rows = [ok("Cancel"), ok("Try Again")];
+                components::dialog(c, title, &body, &rows, ui.alert_focus(), false);
+            }
             Alert::BatteryLow => {
                 let body = m
                     .platform

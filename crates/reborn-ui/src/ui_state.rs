@@ -458,13 +458,18 @@ impl Ui {
         if flashed {
             self.flash(battery_low(m));
         }
-        if let Some((path, name, operation, since)) = self.bt_busy.clone() {
-            let connected = self
-                .bluetooth
-                .devices
-                .iter()
-                .any(|d| d.path == path && d.connected);
-            if connected || since.elapsed() > Duration::from_secs(45) {
+        if let Some((path, name, mut operation, since)) = self.bt_busy.clone() {
+            let device = self.bluetooth.devices.iter().find(|d| d.path == path);
+            let connected = device.is_some_and(|d| d.connected);
+            let saved = device.is_some_and(BluetoothDeviceView::saved_pairing);
+            // Paired: what is still under way, and can still fail, is the connect.
+            if operation == "pair" && saved {
+                operation = "connect".into();
+                self.bt_busy = Some((path.clone(), name.clone(), operation.clone(), since));
+            }
+            // Bluetooth went off (also for a sleep), or the device was forgotten.
+            let dropped = !self.bluetooth.powered || (operation == "connect" && !saved);
+            if connected || dropped || since.elapsed() > Duration::from_secs(45) {
                 self.bt_busy = None;
             } else if self.bluetooth.problem.is_some()
                 && since.elapsed() > Duration::from_millis(800)
@@ -477,6 +482,10 @@ impl Ui {
                 });
                 self.alert_focus = 1;
             }
+        }
+        // The device asks about its code: a failure box would cover that and take its buttons.
+        if self.pairing.is_some() && matches!(self.alert, Some(Alert::BluetoothFailed { .. })) {
+            self.dismiss_alert(m);
         }
         let downloading = m.platform.snapshot.update.phase
             == reborn_core::platform::UpdatePhase::Downloading

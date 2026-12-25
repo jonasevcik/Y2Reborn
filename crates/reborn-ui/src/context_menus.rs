@@ -178,6 +178,9 @@ impl Ui {
             "bt_auto" => "auto_on",
             _ => device.operation(),
         };
+        if self.already_asked(&device.path, operation) {
+            return Effect::None;
+        }
         Effect::BluetoothDevice {
             path: device.path.clone(),
             operation: operation.into(),

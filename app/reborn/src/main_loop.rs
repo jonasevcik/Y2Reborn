@@ -1689,10 +1689,7 @@ impl MainLoop {
                         .find(|d| d.path == p.device)
                         .map(|d| d.name.as_str())
                         .unwrap_or("Bluetooth device");
-                    format!(
-                        "{name} shows code {}. Pair only if the code matches.",
-                        p.display
-                    )
+                    pairing_prompt(name, &p.display)
                 });
                 if pairing != rt.ui.pairing {
                     rt.ui.pairing_focus = 1;
