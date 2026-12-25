@@ -75,6 +75,20 @@ impl Runtime {
                     }
                     return Ok(());
                 }
+                // A pick from the queue moves there at once too: a remote is told its pick
+                // worked, so it must not be lost. A book keeps its place.
+                Effect::PlayQueue(index)
+                    if self.model.book_part().is_none()
+                        && !self.model.current().is_some_and(Track::is_radio) =>
+                {
+                    if !self.model.jump_to(index) {
+                        return Err("invalid queue entry".into());
+                    }
+                    self.playback.hold(true);
+                    self.seek_until = Some(Instant::now());
+                    self.dirty.mark_both();
+                    return Ok(());
+                }
                 Effect::TogglePlayback => {
                     // A song change keeps the chosen song, paused; an output
                     // or codec change still goes back to what worked.
