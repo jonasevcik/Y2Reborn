@@ -532,6 +532,13 @@ impl Ui {
         }
     }
 
+    /// A pair or connect of this device that is not answered yet: a second Pair ends the first
+    /// (a car, which then never paired).
+    pub(crate) fn already_asked(&self, path: &str, operation: &str) -> bool {
+        matches!(operation, "pair" | "connect")
+            && self.bt_busy.as_ref().is_some_and(|busy| busy.0 == path)
+    }
+
     pub(crate) fn bluetooth_select(&mut self, m: &mut AppModel, key: &str) -> Effect {
         let Some(device) = self.device(Some(key)) else {
             return Effect::None;
@@ -549,6 +556,9 @@ impl Ui {
             device.name.clone(),
             device.operation().to_owned(),
         );
+        if self.already_asked(&path, &operation) {
+            return Effect::None;
+        }
         if matches!(operation.as_str(), "pair" | "connect") {
             self.bt_busy = Some((path.clone(), name, operation.clone(), Instant::now()));
         }
