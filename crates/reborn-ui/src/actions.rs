@@ -140,6 +140,10 @@ impl Ui {
             return effect;
         }
         if self.pairing.is_some() {
+            // A code only shown has no button: Back cancels it, the pairing's end removes it.
+            if self.pairing_answered && action != Action::Back {
+                return Effect::None;
+            }
             return match action {
                 Action::Select => {
                     self.pairing = None;
