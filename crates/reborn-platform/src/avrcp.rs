@@ -117,8 +117,9 @@ pub struct View {
     can_previous: bool,
     /// Playing at another speed than 1x.
     paced: bool,
-    /// The track's number on its album, or the chapter's in its book; 0 without one.
+    /// The place in the queue, or the chapter's in its book, and out of how many; 0 without.
     track_number: u32,
+    track_total: u32,
     genre: String,
     shuffle: bool,
     repeat: RepeatMode,
@@ -140,6 +141,7 @@ impl View {
                 let (start, length) = book.chapter_span(at).unwrap_or((0, 0));
                 view.title = bounded(&book.chapters[at].title);
                 view.track_number = u32::try_from(at + 1).unwrap_or_default();
+                view.track_total = u32::try_from(book.chapters.len()).unwrap_or_default();
                 view.album = bounded(&book.title);
                 if !book.author.is_empty() {
                     view.artist = bounded(&book.author);
@@ -166,6 +168,9 @@ impl View {
         track: Option<&reborn_core::Track>,
         bounded: impl Fn(&str) -> String,
     ) -> Self {
+        // AVRCP has one number for a track: the queue's, "5 of 12". A station has none.
+        let queued = track.is_some_and(|t| !t.is_radio());
+        let count = |n: usize| u32::try_from(n).ok().filter(|_| queued).unwrap_or_default();
         Self {
             status: match model.playback {
                 PlaybackState::Playing => "Playing",
@@ -185,7 +190,8 @@ impl View {
             can_next: !model.queue.is_empty(),
             can_previous: !model.queue.is_empty(),
             paced: false,
-            track_number: track.map(|t| t.track).unwrap_or_default(),
+            track_number: count(model.queue_position + 1),
+            track_total: count(model.queue.len()),
             genre: track.map(|t| bounded(&t.genre)).unwrap_or_default(),
             shuffle: model.settings.shuffle,
             repeat: model.settings.repeat,
@@ -207,6 +213,10 @@ impl View {
         metadata.insert("xesam:album".into(), Variant(Box::new(self.album.clone())));
         if let Ok(number @ 1..) = i32::try_from(self.track_number) {
             metadata.insert("xesam:trackNumber".into(), Variant(Box::new(number)));
+        }
+        // MPRIS has no key for the total; Y2Linux's BlueZ takes this one, others ignore it.
+        if let Ok(total @ 1..) = i32::try_from(self.track_total) {
+            metadata.insert("y2:numberOfTracks".into(), Variant(Box::new(total)));
         }
         if !self.genre.is_empty() {
             // BlueZ takes the first of the list, so the tag goes as one.
@@ -245,13 +255,22 @@ impl View {
     }
     /// The same song or chapter, described the same way.
     fn same_item(&self, other: &Self) -> bool {
-        (self.track, self.length_us, self.track_number)
-            == (other.track, other.length_us, other.track_number)
-            && (&self.title, &self.artist, &self.album, &self.genre)
-                == (&other.title, &other.artist, &other.album, &other.genre)
+        (
+            self.track,
+            self.length_us,
+            self.track_number,
+            self.track_total,
+        ) == (
+            other.track,
+            other.length_us,
+            other.track_number,
+            other.track_total,
+        ) && (&self.title, &self.artist, &self.album, &self.genre)
+            == (&other.title, &other.artist, &other.album, &other.genre)
     }
     /// The properties that differ from `last`. BlueZ takes every `Metadata` for a new track (the
-    /// position goes back to 0 and the remote is told), so it goes only with a new item.
+    /// position goes back to 0 and the remote is told), so it goes only when what it says changed:
+    /// a new item, or the item's place or the queue's length, which the remote shows too.
     fn changes(&self, last: &Self) -> PropMap {
         let mut changed = self.properties();
         changed.retain(|name, _| match name.as_str() {
@@ -715,23 +734,28 @@ mod tests {
     fn number_genre_shuffle_and_repeat_reach_the_remote_and_back() {
         use reborn_core::Track;
         let mut model = AppModel::default();
-        let song = Track {
-            id: 1,
-            track: 5,
+        let song = |id| Track {
+            id,
+            track: 9,
             genre: "Jazz".into(),
             duration_ms: 1_000,
             online: true,
             ..Default::default()
         };
-        model.replace_queue(vec![song], 0).unwrap();
+        model
+            .replace_queue(vec![song(1), song(2), song(3)], 1)
+            .unwrap();
         let before = View::model(&model);
         let properties = before.properties();
         let metadata = dbus::arg::prop_cast::<PropMap>(&properties, "Metadata").unwrap();
-        // BlueZ refuses any other type for the number.
-        assert_eq!(
-            dbus::arg::prop_cast::<i32>(metadata, "xesam:trackNumber"),
-            Some(&5)
-        );
+        // The second of three in the queue, not the album's ninth; BlueZ takes no other type.
+        for (key, number) in [("xesam:trackNumber", 2), ("y2:numberOfTracks", 3)] {
+            assert_eq!(
+                dbus::arg::prop_cast::<i32>(metadata, key),
+                Some(&number),
+                "{key}"
+            );
+        }
         assert_eq!(
             dbus::arg::prop_cast::<Vec<String>>(metadata, "xesam:genre"),
             Some(&vec!["Jazz".to_owned()])
@@ -766,6 +790,16 @@ mod tests {
             RemoteAction::Repeat(RepeatMode::Track).setting(&model),
             None
         );
+        // A station has no place in a queue to show.
+        let station = Track {
+            source_id: reborn_core::RADIO_SOURCE.into(),
+            ..song(-1)
+        };
+        model.replace_queue(vec![station], 0).unwrap();
+        let properties = View::model(&model).properties();
+        let metadata = dbus::arg::prop_cast::<PropMap>(&properties, "Metadata").unwrap();
+        assert!(!metadata.contains_key("xesam:trackNumber"));
+        assert!(!metadata.contains_key("y2:numberOfTracks"));
     }
 
     #[test]
@@ -814,6 +848,7 @@ mod tests {
             ("Die Zeit", "Momo", "Michael Ende")
         );
         assert_eq!((v.length_us, v.position_us), (70_000_000, 10_000_000));
+        assert_eq!((v.track_number, v.track_total), (2, 2), "chapters");
         model.position_ms = 1_000;
         assert_ne!(
             View::model(&model).track,
