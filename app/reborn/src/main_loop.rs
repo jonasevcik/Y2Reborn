@@ -1209,6 +1209,7 @@ impl MainLoop {
             for request in player.actions.try_iter().take(8) {
                 if let Some(action) = request.semantic(&rt.model) {
                     let effect = rt.ui.model_action(&mut rt.model, action);
+                    let effect = request.resize(&rt.model, effect);
                     if let Err(error) = rt.effect(effect) {
                         rt.fail("avrcp", error);
                     }

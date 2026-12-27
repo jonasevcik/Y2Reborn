@@ -58,6 +58,11 @@ impl Runtime {
                 Effect::NextTrack | Effect::PreviousTrack if self.model.book_part().is_some() => {
                     return Ok(());
                 }
+                // A jump is collected as a held seek is: the restart follows.
+                Effect::SeekTo(target) if !self.model.current().is_some_and(Track::is_radio) => {
+                    self.seek_to(target);
+                    return Ok(());
+                }
                 Effect::NextTrack | Effect::PreviousTrack => {
                     let delta = if matches!(e, Effect::NextTrack) {
                         1
