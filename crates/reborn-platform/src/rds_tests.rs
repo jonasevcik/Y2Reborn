@@ -685,3 +685,230 @@ fn rt_plus_on_a_capture() {
     }
     assert!(songs > 0, "no RT+ song in the capture");
 }
+
+/// The groups with the block of `bit` marked as failed.
+fn without(mut groups: Vec<Group>, bit: u8) -> Vec<Group> {
+    for group in &mut groups {
+        group.good &= !bit;
+    }
+    groups
+}
+
+/// The same blocks `times` over, numbered from `from`.
+fn repeated(from: u32, blocks: [u16; 4], times: u32) -> Vec<Group> {
+    (from..from + times)
+        .map(|sequence| Group {
+            sequence,
+            blocks,
+            good: 15,
+        })
+        .collect()
+}
+
+#[test]
+fn what_arrives_in_a_block_that_failed_its_check_is_not_read() {
+    let name = name_groups(0x5201, b"STATION ", 5, 0);
+    let heard = |groups: &[Group]| {
+        let mut decoder = Decoder::default();
+        decoder.feed(groups);
+        decoder
+    };
+    assert_eq!(heard(&name).name(), Some("STATION"));
+    assert_eq!(heard(&without(name.clone(), D)).name(), None);
+    assert_eq!(heard(&without(name.clone(), B)).name(), None);
+    assert_eq!(heard(&without(name, A)).pi(), None);
+    // Radio text: blocks C and D in version A, D alone in version B.
+    for (short, characters, needed) in [(false, b"Hi\r ", C | D), (true, b"  i\r", D)] {
+        let text: Vec<Group> = (0..4)
+            .map(|n| text_group(n, 0, 0, characters, short))
+            .collect();
+        assert!(heard(&text).text().is_some(), "short {short}");
+        for bit in [C, D].into_iter().filter(|bit| needed & bit != 0) {
+            let damaged = without(text.clone(), bit);
+            assert_eq!(heard(&damaged).text(), None, "short {short}, block {bit}");
+        }
+    }
+    // The country code is in block C of group 1A, variant 0.
+    let country = repeated(0, [0x5201, 0x1000, 0x00a3, 0], 4);
+    assert_eq!(heard(&country).ecc(), Some(0xa3));
+    assert_eq!(heard(&without(country, C)).ecc(), None);
+    for blocks in [[0x5201, 0x1000, 0x30a3, 0], [0x5201, 0x1800, 0x00a3, 0]] {
+        assert_eq!(heard(&repeated(0, blocks, 4)).ecc(), None, "{blocks:x?}");
+    }
+}
+
+#[test]
+fn a_name_is_shown_once_it_has_come_twice_over() {
+    let mut decoder = Decoder::default();
+    // The first group only establishes the station, the second pass confirms the characters.
+    decoder.feed(&name_groups(0x5201, b"STATION ", 3, 0));
+    assert_eq!(decoder.name(), None, "confirmed once");
+    decoder.feed(&name_groups(0x5201, b"STATION ", 1, 12));
+    assert_eq!(decoder.name(), Some("STATION"));
+    // Two letters or digits make a name, one does not (scrolled text passes through those).
+    for (sent, shown) in [(b"A2      ", Some("A2")), (b"- A --  ", None)] {
+        let mut decoder = Decoder::default();
+        decoder.feed(&name_groups(0x5201, sent, 5, 0));
+        assert_eq!(decoder.name(), shown);
+    }
+}
+
+#[test]
+fn the_beginning_of_a_text_is_not_the_whole_of_it() {
+    let mut decoder = Decoder::default();
+    let mut sequence = 0;
+    let mut send = |decoder: &mut Decoder, at, part: &[u8; 4]| {
+        decoder.feed(&[text_group(sequence, 0, at, part, false)]);
+        sequence += 1;
+    };
+    for _ in 0..4 {
+        send(&mut decoder, 0, b"Now ");
+    }
+    assert_eq!(decoder.text(), None, "segment 0 alone");
+    for _ in 0..3 {
+        send(&mut decoder, 1, b"on a");
+        send(&mut decoder, 2, b"ir  ");
+    }
+    assert_eq!(decoder.text(), None, "no end yet");
+    send(&mut decoder, 0, b"Now ");
+    assert_eq!(decoder.text(), Some("Now on air"));
+}
+
+#[test]
+fn a_station_that_scrolls_keeps_the_name_shown_in_a_short_list() {
+    let mut decoder = Decoder::knowing(Some("OWN"));
+    for i in 0..60u8 {
+        let c = if i < 26 { b'A' + i } else { b'a' + i % 26 };
+        let name = [c, c, c, b'0' + i / 10, b'0' + i % 10, b' ', b' ', b' '];
+        decoder.feed(&name_groups(0x5201, &name, 3, u32::from(i) * 12));
+    }
+    assert_eq!(decoder.name(), Some("OWN"));
+    assert_eq!(decoder.name.counted.len(), NAMES);
+    assert!(decoder.name.counted.iter().any(|(name, _)| name == "OWN"));
+}
+
+#[test]
+fn a_programme_type_name_needs_both_of_its_blocks() {
+    let half = |sequence, at: u16| Group {
+        sequence,
+        blocks: [0x5201, 0xa000 | at, 0x4a61, 0x7a7a],
+        good: 15,
+    };
+    let groups: Vec<Group> = (0..6).map(|n| half(n, (n % 2) as u16)).collect();
+    let named = |groups: &[Group]| {
+        let mut decoder = Decoder::default();
+        decoder.feed(groups);
+        decoder.pty_name().map(str::to_owned)
+    };
+    assert_eq!(named(&groups).as_deref(), Some("JazzJazz"));
+    for bit in [C, D] {
+        assert_eq!(named(&without(groups.clone(), bit)), None, "block {bit}");
+    }
+    // 10B is something else.
+    let other: Vec<Group> = groups
+        .iter()
+        .map(|g| Group {
+            blocks: [0x5201, g.blocks[1] | 0x0800, 0x4a61, 0x7a7a],
+            ..*g
+        })
+        .collect();
+    assert_eq!(named(&other), None);
+}
+
+/// A decoder that has the song's text and then hears `rest`, as `song_decoder`.
+fn tagged(rest: impl Fn(u32) -> Vec<Group>) -> Option<(String, Option<String>)> {
+    song_decoder(1, 0, rest).0.song()
+}
+
+fn song_tags(s: u32, code: u16) -> Group {
+    rt_plus_tags(s, code, true, (1, 11, 11), (4, 0, 9))
+}
+
+#[test]
+fn rt_plus_needs_its_announcement_twice_and_whole_tags() {
+    let announce = |s| rt_plus_announcement(s, RT_PLUS_11A, RT_PLUS);
+    let good = move |s| vec![announce(s), announce(s), song_tags(s, 22), song_tags(s, 22)];
+    assert!(tagged(good).is_some());
+    // Two announcements that differ are none.
+    assert_eq!(
+        tagged(|s| {
+            let another = rt_plus_announcement(s, 24, RT_PLUS);
+            vec![announce(s), another, song_tags(s, 24), song_tags(s, 24)]
+        }),
+        None
+    );
+    // The application's identification is in block D, and only in group 3A.
+    assert_eq!(
+        tagged(|s| {
+            let mut groups = good(s);
+            groups.splice(..2, without(vec![announce(s), announce(s)], D));
+            groups
+        }),
+        None
+    );
+    assert_eq!(tagged(|s| without(good(s), C)), None, "the tags' block C");
+    assert_eq!(
+        tagged(|s| {
+            let mut groups = good(s);
+            for group in &mut groups[..2] {
+                group.blocks[1] |= 0x0800;
+            }
+            groups
+        }),
+        None
+    );
+}
+
+#[test]
+fn rt_plus_content_of_another_kind_is_neither_title_nor_artist() {
+    // 33 and 36 end in the same three bits as title (1) and artist (4); so do 9 and 12.
+    for (first, second) in [(33, 36), (9, 12)] {
+        let found = tagged(|s| {
+            let announce = rt_plus_announcement(s, RT_PLUS_11A, RT_PLUS);
+            let tags = rt_plus_tags(s, RT_PLUS_11A, true, (first, 11, 11), (second, 0, 9));
+            vec![announce, announce, tags, tags]
+        });
+        assert_eq!(found, None, "{first} {second}");
+    }
+    // The second tag's type has its top bit apart from the rest.
+    let found = tagged(|s| {
+        let announce = rt_plus_announcement(s, RT_PLUS_11A, RT_PLUS);
+        let tags = rt_plus_tags(s, RT_PLUS_11A, true, (1, 11, 11), (36, 0, 9));
+        vec![announce, announce, tags, tags]
+    });
+    assert_eq!(found, Some(("Night Train".to_owned(), None)));
+}
+
+#[test]
+fn rt_plus_holds_back_when_either_part_moves_and_only_then() {
+    let announce = |s| rt_plus_announcement(s, RT_PLUS_11A, RT_PLUS);
+    let then = |later: Group| {
+        tagged(move |s| {
+            let song = song_tags(s, 22);
+            vec![announce(s), announce(s), song, song, later, later, later]
+        })
+    };
+    assert!(then(song_tags(0, 22)).is_some(), "the same tags again");
+    let title = rt_plus_tags(0, RT_PLUS_11A, true, (1, 3, 5), (4, 0, 9));
+    let artist = rt_plus_tags(0, RT_PLUS_11A, true, (1, 11, 11), (4, 0, 4));
+    assert_eq!(then(title), None);
+    assert_eq!(then(artist), None);
+    // The item pauses and runs again: the same words, so the song is back.
+    let paused = rt_plus_tags(0, RT_PLUS_11A, false, (1, 11, 11), (4, 0, 9));
+    assert_eq!(then(paused), None, "not running");
+    assert!(tagged(|s| {
+        let song = song_tags(s, 22);
+        let pause = rt_plus_tags(s, RT_PLUS_11A, false, (1, 11, 11), (4, 0, 9));
+        vec![
+            announce(s),
+            announce(s),
+            song,
+            song,
+            pause,
+            pause,
+            song,
+            song,
+        ]
+    })
+    .is_some());
+}

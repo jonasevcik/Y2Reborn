@@ -588,6 +588,17 @@ mod tests {
     }
 
     #[test]
+    fn only_a_station_below_the_usual_band_widens_it() {
+        let dir = tempdir("edge");
+        let p = fake(dir.path());
+        fs::write(p.sysfs.join("band"), "87500").unwrap();
+        p.tune(KHZ_MIN).unwrap();
+        assert_eq!(fs::read_to_string(p.sysfs.join("band")).unwrap(), "87500");
+        p.tune(KHZ_MIN - 100).unwrap();
+        assert_eq!(fs::read_to_string(p.sysfs.join("band")).unwrap(), "76000");
+    }
+
+    #[test]
     fn stations_frequencies_and_names() {
         assert_eq!(mhz(98_100), "98.1 MHz");
         assert_eq!(mhz(87_500), "87.5 MHz");

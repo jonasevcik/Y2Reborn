@@ -110,3 +110,18 @@ fn a_station_shows_the_owners_logo_before_the_broadcasters() {
     assert_eq!(saved.station(103_300).favicon, "fm-logo:a1b2:5");
     assert_eq!(saved.station(98_100).favicon, "", "no code, no logo");
 }
+
+#[test]
+fn a_picture_too_big_for_a_logo_is_left_out() {
+    let (root, logos, cache) = roots("size");
+    let picture = |bytes: u64| {
+        let mut data = b"\x89PNG\r\n\x1a\n".to_vec();
+        data.resize(bytes as usize, 0);
+        data
+    };
+    std::fs::write(logos.join("103300.png"), picture(MAX_BYTES)).unwrap();
+    std::fs::write(logos.join("97900.png"), picture(MAX_BYTES + 1)).unwrap();
+    let own = own_logos(std::slice::from_ref(&logos), &Saved::default(), &cache);
+    assert_eq!(own.keys().copied().collect::<Vec<_>>(), [103_300]);
+    let _ = std::fs::remove_dir_all(root);
+}

@@ -10843,3 +10843,31 @@ fn a_station_offers_no_tuner_while_a_search_runs() {
     ui.radio.fm = FmView::Scanning { progress: 10 };
     assert!(!labels(&ui, &m).contains(&"Tune".to_owned()));
 }
+
+#[test]
+fn the_fm_tuner_says_when_its_panel_goes_away() {
+    let (mut ui, mut m) = tuner_on(98_100);
+    assert!(!ui.tune_closed(&m), "nothing open");
+    ui.start_tune(&m);
+    assert!(!ui.tune_closed(&m), "still on Now Playing");
+    // Something else covers Now Playing.
+    m.screen = Screen::Home;
+    assert!(ui.tune_closed(&m));
+    assert!(!ui.tune_closed(&m), "told once");
+    // Another kind of sound: no tuner left.
+    let (mut ui, mut m) = tuner_on(98_100);
+    ui.start_tune(&m);
+    m.replace_queue(vec![library().remove(0)], 0).unwrap();
+    assert!(ui.tune_closed(&m));
+}
+
+#[test]
+fn tune_manually_leaves_the_tuner_page_for_now_playing() {
+    let mut ui = radios();
+    let mut m = app(Screen::Radio);
+    Ui::go(&mut m, Screen::Customize, crate::customize::FM_TUNER);
+    ui.fm_manual(&mut m);
+    assert_eq!(m.screen, Screen::NowPlaying);
+    Ui::back(&mut m);
+    assert_eq!(m.screen, Screen::Radio, "not back to the tuner's page");
+}

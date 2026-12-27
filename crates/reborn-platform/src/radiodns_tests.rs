@@ -499,3 +499,33 @@ fn live_radiodns() {
     }
     eprintln!("{logos} of {} stations have a logo", stations.len());
 }
+
+#[test]
+fn every_country_code_of_the_standard_is_tried() {
+    let codes = guessed_ecc();
+    let blocks: [(u8, u8); 5] = [
+        (0xa0, 0xa6),
+        (0xb0, 0xb6),
+        (0xd0, 0xd3),
+        (0xe0, 0xe5),
+        (0xf0, 0xf4),
+    ];
+    let all: Vec<u8> = blocks.into_iter().flat_map(|(a, z)| a..=z).collect();
+    assert_eq!(codes, all);
+}
+
+#[test]
+fn a_logo_is_a_picture_by_its_type_or_by_its_name() {
+    let logo = |url: &str, mime: &str| {
+        let xml = format!(
+            "<service><bearer id=\"fm:5a3.1111.09000\"/>\
+             <multimedia url=\"{url}\" {mime} width=\"128\" height=\"128\"/></service>"
+        );
+        square_logo(&xml, "fm:5a3.1111.09000")
+    };
+    for name in ["a.png", "a.JPG", "a.jpeg"] {
+        assert!(logo(&format!("https://x/{name}"), "").is_some(), "{name}");
+    }
+    assert!(logo("https://x/logo", "mimeValue=\"image/jpeg\"").is_some());
+    assert_eq!(logo("https://x/logo", "mimeValue=\"image/svg+xml\""), None);
+}
