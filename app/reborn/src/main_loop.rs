@@ -1225,7 +1225,7 @@ impl MainLoop {
                     Some(action) => Some(rt.ui.model_action(&mut rt.model, action)),
                     None => request.effect(&rt.model),
                 };
-                if let Some(effect) = effect {
+                if let Some(effect) = effect.map(|e| request.resize(&rt.model, e)) {
                     // What the remote changes shows on screen too.
                     rt.dirty.mark_render();
                     if let Err(error) = rt.effect(effect) {
