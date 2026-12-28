@@ -11,7 +11,12 @@ renderer as luminance-alpha and tinted by the draw colour:
 | 2 | `reborn-fallback.a8` | Regular 24 px, scaled, for every character an exact set lacks |
 
 Every `text::Face` is one weight at one pixel size, so glyphs are drawn 1:1 on
-the pixel grid rather than scaled from one bitmap. The exact sets of the body
+the pixel grid rather than scaled from one bitmap. The renderer rounds a glyph's
+position to whole pixels, so at build time the Regular 13 and 15 and Light 23 glyphs
+(`SNAP_STEMS` in the build script) are shifted sideways, by at most a quarter of a pixel, to put
+their vertical stems on whole pixels, and the Light 23 glyphs (`SNAP_ROWS`) are stretched
+vertically so the x-height, cap height, ascender, descender and digit height land on whole
+rows; advances and cell sizes are unchanged. The exact sets of the body
 sizes (11–17 px) cover basic and extended Latin (U+0020–017F), common
 punctuation and the euro sign; SemiBold 10, 20 and 25 px, which draw song,
 album and artist names, cover U+0020–017F too, so č, ě, š, ř, ž and their kin
