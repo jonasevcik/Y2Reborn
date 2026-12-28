@@ -125,9 +125,20 @@ impl Ui {
             .unwrap_or_else(|| m.settings.buttons.layout())
     }
 
+    /// The layout as the buttons act on it: what is edited, with Voice Search where it takes a hold.
+    /// Only for showing: drafts and saved layouts never hold it.
+    fn in_use(&self, m: &AppModel) -> Layout {
+        self.editing(m).with_voice_search(m.settings.voice_search)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn in_use_for_test(&self, m: &AppModel) -> Layout {
+        self.in_use(m)
+    }
+
     /// What a button does on a face page, in a line: "Next · held: Fast Forward".
     pub(crate) fn button_summary(&self, m: &AppModel, layer: Layer, control: Control) -> String {
-        let layout = self.editing(m);
+        let layout = self.in_use(m);
         let press = layout.resolve(layer, control, Gesture::Press).label();
         if control.is_wheel() {
             return press.into();
@@ -155,9 +166,9 @@ impl Ui {
                 let hint = "Turn to pick a button, or press it. Select changes it.";
                 (rows, Some(hint.into()))
             }
-            ButtonPage::Control(layer, control) => control_page(&self.editing(m), layer, control),
+            ButtonPage::Control(layer, control) => control_page(&self.in_use(m), layer, control),
             ButtonPage::Pick(layer, control, gesture) => {
-                pick_page(m, &self.editing(m), layer, control, gesture)
+                pick_page(m, &self.in_use(m), layer, control, gesture)
             }
         };
         let mut page = Page::rows(rows);
@@ -189,6 +200,16 @@ impl Ui {
             let key = format!("customize:buttons:{}", layer.key());
             rows.push(row(layer.label(), &key, summary).with_kind(RowKind::Chevron));
         }
+        let voice = &m.voice;
+        let state = match (voice.downloading, voice.failed) {
+            (Some(percent), _) => format!("Downloading {percent}%"),
+            (None, true) => "Download failed".to_owned(),
+            (None, false) => String::new(),
+        };
+        rows.push(
+            row("Voice Search", "btn_voice", state)
+                .with_kind(RowKind::Toggle(m.settings.voice_search)),
+        );
         if self.buttons.draft.is_some() {
             rows.push(row("Save Changes", "btn_save", ""));
             rows.push(row("Discard Changes", "btn_discard", ""));
@@ -206,7 +227,7 @@ impl Ui {
 
     /// Where a button page opens: a picker on its current choice.
     pub(crate) fn button_page_focus(&self, m: &AppModel, filter: &str) -> usize {
-        let layout = self.editing(m);
+        let layout = self.in_use(m);
         match parse(filter) {
             Some(ButtonPage::Layouts) => {
                 let ids: Vec<String> = built_in()
@@ -228,7 +249,7 @@ impl Ui {
                     None if layer == Layer::NowPlaying => 0,
                     _ => {
                         let current = layout.resolve(layer, control, gesture);
-                        offered(layer)
+                        offered(layer, gesture)
                             .iter()
                             .position(|&c| c == current)
                             .map_or(0, |i| i + first)
@@ -293,6 +314,7 @@ impl Ui {
             return Some(Effect::None);
         }
         Some(match key {
+            "btn_voice" => self.voice_switch(m),
             "btn_discard" => {
                 self.buttons.draft = None;
                 self.buttons.problem = None;
@@ -306,6 +328,40 @@ impl Ui {
             "btn_save" => self.save_buttons(m),
             _ => return None,
         })
+    }
+
+    /// Select on the Voice Search switch: off turns it off; on turns it on when the recognizer and
+    /// its speech model are on the player, and otherwise asks to download what is missing (Voice
+    /// Search does not work without them).
+    fn voice_switch(&mut self, m: &mut AppModel) -> Effect {
+        if m.settings.voice_search {
+            self.flash("Voice Search is off");
+            return Effect::SetVoiceSearch(false);
+        }
+        if m.voice.downloading.is_some() {
+            self.flash("Download canceled");
+            return Effect::VoiceModelCancel;
+        }
+        if m.voice.model_present && !m.voice.program_missing {
+            self.flash("Voice Search is on");
+            return Effect::SetVoiceSearch(true);
+        }
+        Self::open_modal(m, Modal::Confirm(ConfirmAction::VoiceModel));
+        Effect::None
+    }
+
+    /// Voice Search is not sure: its list opens, unless something else is in front by now (a
+    /// dialog, the keyboard, a pairing code, an alert): then it does not, and says so.
+    pub fn show_voice_choices(&mut self, m: &mut AppModel) -> bool {
+        let free = m.navigation.modal.is_none()
+            && self.keyboard.is_none()
+            && self.pairing.is_none()
+            && self.alert.is_none()
+            && !self.update_run;
+        if free {
+            Self::open_modal(m, Modal::VoiceChoices);
+        }
+        free
     }
 
     /// A draft equal to the layout in use is no draft.
@@ -401,7 +457,11 @@ impl Ui {
             && m.current().is_some()
             && !keyboard;
         ButtonContext {
-            layout: m.settings.buttons.layout(),
+            layout: m
+                .settings
+                .buttons
+                .layout()
+                .with_voice_search(m.settings.voice_search),
             layer: if now_playing {
                 Layer::NowPlaying
             } else {
@@ -442,6 +502,14 @@ impl Ui {
         }
         if m.screen_off && !command.in_the_dark() && command != Command::RebornDefault {
             return Effect::None;
+        }
+        if command == Command::VoiceSearch {
+            let free = m.navigation.modal.is_none() && self.keyboard.is_none();
+            return if free && self.pairing.is_none() {
+                Effect::VoiceStart
+            } else {
+                Effect::None
+            };
         }
         let place = match command {
             Command::Queue => Some(Screen::Queue),
@@ -546,6 +614,7 @@ impl Ui {
 fn main_hint(key: &str) -> Option<&'static str> {
     Some(match key {
         "customize:buttons:layouts" => "Reborn Default is always here to go back to.",
+        "btn_voice" => "Hold Play/Pause, say an artist, album or song. Needs a one-time download.",
         "btn_save" => "Checks the buttons, then asks you to keep them.",
         "btn_discard" => "Forget the changes not saved.",
         "btn_delete" => "Remove this layout and use Reborn Default.",
@@ -650,23 +719,24 @@ fn pick_page(
         rows.push(row("As in Menus", &set("same"), "").with_kind(RowKind::Check(own.is_none())));
     }
     let current = layout.resolve(layer, control, gesture);
-    for command in offered(layer) {
+    for command in offered(layer, gesture) {
         let chosen = command == current && (layer != Layer::NowPlaying || own.is_some());
         rows.push(row(command.label(), &set(command.key()), "").with_kind(RowKind::Check(chosen)));
     }
     let first = usize::from(layer == Layer::NowPlaying);
     let hint = match m.navigation.focus.checked_sub(first) {
         None => "Does what it does in the menus.",
-        Some(i) => offered(layer).get(i).map_or("", |c| c.hint()),
+        Some(i) => offered(layer, gesture).get(i).map_or("", |c| c.hint()),
     };
     (rows, Some(hint.into()))
 }
 
-/// The commands a picker offers in a layer.
-fn offered(layer: Layer) -> Vec<Command> {
+/// The commands a picker offers in a layer, for a press or a hold.
+fn offered(layer: Layer, gesture: Gesture) -> Vec<Command> {
     Command::OFFERED
         .into_iter()
         .filter(|c| layer != Layer::ScreenOff || c.in_the_dark())
+        .filter(|c| gesture == Gesture::Hold || !c.is_hold_only())
         .collect()
 }
 

@@ -12,6 +12,9 @@ const LETTER_PACE: std::time::Duration = std::time::Duration::from_millis(150);
 
 impl Ui {
     pub fn action(&mut self, m: &mut AppModel, tracks: &[Track], action: Action) -> Effect {
+        if action == Action::VoiceSearchEnd {
+            return Effect::VoiceEnd;
+        }
         if let Some(effect) = self.scrub_action(m, action) {
             return effect;
         }

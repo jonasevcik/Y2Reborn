@@ -322,6 +322,7 @@ pub(crate) fn run() -> Result<(), String> {
         kernel_events: Arc::new(Mutex::new(Vec::new())),
         background,
         lyrics: Default::default(),
+        voice: Default::default(),
         art: false,
         art_square: Vec::new(),
         history_seen: None,
@@ -865,6 +866,7 @@ impl MainLoop {
         self.observations(rt);
         self.periodic(rt);
         rt.lyrics_tick();
+        rt.voice_tick();
         self.render(rt);
         self.wait(rt);
         ControlFlow::Continue(())
@@ -1583,6 +1585,7 @@ impl MainLoop {
                             }
                         }
                         rt.model.library.tracks = t;
+                        rt.voice.library_changed();
                         // A restored queue names its songs: their details now.
                         rt.model.rehydrate_queue();
                         // Playlists are read again with the library (files

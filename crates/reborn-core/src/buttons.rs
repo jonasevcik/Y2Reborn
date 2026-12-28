@@ -185,13 +185,16 @@ pub enum Command {
     OpenRadio,
     OpenSearch,
     OpenSettings,
+    /// A hold: the microphone listens while the button is down, and what was said is looked for
+    /// in the library (Settings, Customize, Buttons, Voice Search). A press does nothing.
+    VoiceSearch,
     /// Not offered: the start-up escape (Back held five seconds) asks for it.
     RebornDefault,
 }
 
 impl Command {
     /// What the pickers offer, in their order.
-    pub const OFFERED: [Self; 35] = [
+    pub const OFFERED: [Self; 36] = [
         Self::Select,
         Self::Back,
         Self::Home,
@@ -226,6 +229,7 @@ impl Command {
         Self::OpenRadio,
         Self::OpenSearch,
         Self::OpenSettings,
+        Self::VoiceSearch,
         Self::Nothing,
     ];
 
@@ -266,6 +270,7 @@ impl Command {
             Self::OpenRadio => "Open Radio",
             Self::OpenSearch => "Open Search",
             Self::OpenSettings => "Open Settings",
+            Self::VoiceSearch => "Voice Search",
             Self::RebornDefault => "Reborn Default",
         }
     }
@@ -308,6 +313,7 @@ impl Command {
             Self::OpenRadio => "open_radio",
             Self::OpenSearch => "open_search",
             Self::OpenSettings => "open_settings",
+            Self::VoiceSearch => "voice_search",
             Self::RebornDefault => "reborn_default",
         }
     }
@@ -357,6 +363,9 @@ impl Command {
             | Self::OpenRadio
             | Self::OpenSearch
             | Self::OpenSettings => "Opens that place from anywhere.",
+            Self::VoiceSearch => {
+                "Hold it and say an artist, album or song: it plays. Needs Voice Search turned on."
+            }
             Self::RebornDefault => "The buttons as Reborn made them.",
         }
     }
@@ -393,7 +402,13 @@ impl Command {
                 | Self::VolumeUp
                 | Self::VolumeDown
                 | Self::SleepTimer
+                | Self::VoiceSearch
         )
+    }
+
+    /// Only a hold makes sense: the microphone listens while the button is down.
+    pub fn is_hold_only(self) -> bool {
+        self == Self::VoiceSearch
     }
 
     /// The actions this command gives; `steps` is how far the wheel turned (1 for a button).
@@ -415,6 +430,8 @@ impl Command {
             Self::VolumeUp => Action::VolumeUp,
             Self::VolumeDown => Action::VolumeDown,
             Self::ScreenOff => Action::ScreenSleep,
+            // The router starts it when the hold begins and ends it on release; a press is nothing.
+            Self::VoiceSearch => return vec![],
             other => Action::Command(other),
         }]
     }
@@ -575,6 +592,27 @@ impl Layout {
                     .flatten()
             })
             .unwrap_or(Command::Nothing)
+    }
+
+    /// With Voice Search on, holding Play/Pause listens, unless that hold was given another
+    /// command: in the menus (and so on Now Playing) where it opens Now Playing, and with the
+    /// screen off where it rests, unless the buttons are locked there. Off, the layout is as
+    /// saved, so nothing is rewritten and turning it off needs no undoing.
+    pub fn with_voice_search(mut self, on: bool) -> Self {
+        if !on {
+            return self;
+        }
+        let (menus, dark) = (Layer::Menus, Layer::ScreenOff);
+        let (control, hold) = (Control::PlayPause, Gesture::Hold);
+        if self.resolve(menus, control, hold) == Command::NowPlaying {
+            self.set(menus, control, hold, Some(Command::VoiceSearch));
+        }
+        if self.resolve(dark, control, hold) == Command::Nothing
+            && self.resolve(dark, control, Gesture::Press) != Command::Nothing
+        {
+            self.set(dark, control, hold, Some(Command::VoiceSearch));
+        }
+        self
     }
 
     /// Give the control and gesture `command`, or (`None`) leave it to the menus.

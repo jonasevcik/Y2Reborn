@@ -970,8 +970,9 @@ fn stop_send_deadline_covers_a_full_command_queue() {
         volume: Arc::new(AtomicU8::new(100)),
         balance: Arc::new(AtomicI8::new(0)),
         hold: Arc::new(AtomicBool::new(false)),
-        click: Arc::new(AtomicBool::new(false)),
+        click: Arc::new(AtomicU8::new(0)),
         click_spec: Arc::new(Mutex::new(None)),
+        listening: Arc::new(Mutex::new(None)),
         upcoming: Arc::new(Mutex::new(None)),
         cancel: None,
         pending_start: None,
@@ -1009,8 +1010,9 @@ fn stop_with_unavailable_worker_fails_without_blocking() {
         volume: Arc::new(AtomicU8::new(100)),
         balance: Arc::new(AtomicI8::new(0)),
         hold: Arc::new(AtomicBool::new(false)),
-        click: Arc::new(AtomicBool::new(false)),
+        click: Arc::new(AtomicU8::new(0)),
         click_spec: Arc::new(Mutex::new(None)),
+        listening: Arc::new(Mutex::new(None)),
         upcoming: Arc::new(Mutex::new(None)),
         cancel: None,
         pending_start: None,
@@ -2016,7 +2018,7 @@ fn wheel_clicks_sound_while_paused_and_never_over_the_music() {
     assert!(plain.len() > 40_000, "{}", plain.len());
     let playing = played_with("playing", |p, _| {
         for _ in 0..3 {
-            p.click(None);
+            p.cue(None, Sound::Tick);
             thread::sleep(Duration::from_millis(40));
         }
     });
@@ -2026,9 +2028,9 @@ fn wheel_clicks_sound_while_paused_and_never_over_the_music() {
         while device.pauses.lock().unwrap().is_empty() {
             thread::sleep(Duration::from_millis(2));
         }
-        p.click(None);
+        p.cue(None, Sound::Tick);
         thread::sleep(Duration::from_millis(100));
-        p.click(None);
+        p.cue(None, Sound::Tick);
         // LINGER after the last click the stream stops again.
         thread::sleep(LINGER + Duration::from_millis(300));
         p.hold(false);
@@ -2039,6 +2041,90 @@ fn wheel_clicks_sound_while_paused_and_never_over_the_music() {
     });
     let silence = inserted_stretch(&paused, &plain);
     assert!(silence >= 176, "the clicks played over silence: {silence}");
+}
+
+/// Waits up to 3 s for the listening sound to say when it ends.
+fn listening_ends(p: &Playback) -> Option<ListeningSound> {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while !matches!(p.listening_sound(), Some(ListeningSound::Ends(_))) && Instant::now() < deadline
+    {
+        thread::sleep(Duration::from_millis(5));
+    }
+    p.listening_sound()
+}
+
+/// Voice Search's listening sound in a paused stream: whole over silence (a wheel step meanwhile
+/// does not cut it short), it says when it is heard until, and the music goes on where it paused.
+#[test]
+fn the_listening_sound_plays_whole_while_paused_and_says_when_it_ends() {
+    let plain = played_with("listening-plain", |_, _| {});
+    let (mut asked, mut heard) = (None, None);
+    let paused = played_with("listening", |p, device| {
+        p.hold(true);
+        while device.pauses.lock().unwrap().is_empty() {
+            thread::sleep(Duration::from_millis(2));
+        }
+        p.cue(None, Sound::Listening);
+        asked = p.listening_sound();
+        p.cue(None, Sound::Tick);
+        heard = listening_ends(p);
+        thread::sleep(LINGER + Duration::from_millis(300));
+        p.hold(false);
+        while device.pauses.lock().unwrap().len() < 4 {
+            thread::sleep(Duration::from_millis(2));
+        }
+    });
+    let (Some(ListeningSound::Asked(asked)), Some(ListeningSound::Ends(ends))) = (asked, heard)
+    else {
+        panic!("{asked:?} {heard:?}");
+    };
+    assert!(ends > asked);
+    let inserted = paused.len() - plain.len();
+    let at = (plain.iter().zip(&paused))
+        .position(|(a, b)| a != b)
+        .unwrap();
+    assert_eq!(
+        paused[at + inserted..],
+        plain[at..],
+        "the music goes on where it paused"
+    );
+    let sound = paused[at..at + inserted]
+        .iter()
+        .filter(|v| **v != 0)
+        .count();
+    assert!(
+        (12_340..=12_348).contains(&sound),
+        "all 280 ms of it: {sound}"
+    );
+}
+
+/// With no song the listening sound opens the wired output asked for, as a click does.
+#[test]
+fn the_listening_sound_without_a_song_opens_the_output_and_says_when_it_ends() {
+    let device = ClickDevice::default();
+    let sink = device.clone();
+    let root = std::env::temp_dir().join(format!("reborn-listening-idle-{}", std::process::id()));
+    let log = Observer::new(&root).unwrap();
+    let mut p = Playback::with_sink(
+        log,
+        root,
+        Box::new(move |_, _, _| Ok(Box::new(sink.clone()))),
+    )
+    .unwrap();
+    p.cue(Some(spec(AudioOutput::Wired, 44100)), Sound::Listening);
+    assert!(matches!(listening_ends(&p), Some(ListeningSound::Ends(_))));
+    let sound = device
+        .out
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|v| **v != 0)
+        .count();
+    assert!(
+        (12_340..=12_348).contains(&sound),
+        "all 280 ms of it: {sound}"
+    );
+    p.shutdown(2).unwrap();
 }
 
 /// The wired device as it runs dry: a write more than 50 ms after the one before finds the stream
@@ -2112,7 +2198,7 @@ fn every_wheel_click_sounds_after_a_stop() {
         starts
     };
     for _ in 0..4 {
-        p.click(Some(wired.clone()));
+        p.cue(Some(wired.clone()), Sound::Tick);
         thread::sleep(Duration::from_millis(150));
     }
     assert_eq!(clicks(), 4);
@@ -2149,11 +2235,11 @@ fn wheel_clicks_without_a_song_open_the_output_once_and_a_song_plays_in_it() {
         }
         what()
     };
-    p.click(Some(wired.clone()));
+    p.cue(Some(wired.clone()), Sound::Tick);
     assert!(wait_for(&|| clicks() > 0), "the first click sounds");
     let first = clicks();
     thread::sleep(Duration::from_millis(50));
-    p.click(Some(wired.clone()));
+    p.cue(Some(wired.clone()), Sound::Tick);
     assert!(wait_for(&|| clicks() > first), "the next one too");
     assert_eq!(opened.load(Ordering::Relaxed), 1, "in the same output");
     // A song now starts in that output, as the runtime starts one: the sink is switched (the
