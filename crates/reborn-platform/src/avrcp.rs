@@ -14,7 +14,7 @@ use std::{
     io::{Read, Write},
     os::{fd::AsRawFd, unix::net::UnixStream},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicI32, Ordering},
         mpsc::{sync_channel, Receiver},
         Arc, Mutex,
     },
@@ -133,6 +133,15 @@ impl Queue {
         })
     }
 }
+/// What a press of fast-forward or rewind moves, however short: a car may let go at once.
+const JUMP_MS: i64 = 10_000;
+/// Held longer than this, the press goes on stepping.
+const SCAN_AFTER: Duration = Duration::from_secs(1);
+/// While it does, a seek step this often: as a held button on the player makes them, so the step
+/// grows the same way.
+const SCAN_STEP: Duration = Duration::from_millis(90);
+/// The longest hold believed, should the word that the button was let go never come.
+const SCAN_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RemoteAction {
@@ -145,6 +154,10 @@ pub enum RemoteAction {
     Repeat(RepeatMode),
     /// Play the queue entry with this id, picked from the remote's list.
     PlayEntry(u64),
+    /// A press of fast-forward (`true`) or rewind: one jump.
+    Jump(bool),
+    /// One step while it stays held.
+    Scan(bool),
 }
 impl RemoteAction {
     pub fn semantic(self, model: &AppModel) -> Option<Action> {
@@ -153,6 +166,7 @@ impl RemoteAction {
             PlaybackState::Playing | PlaybackState::Buffering
         );
         match self {
+            Self::Jump(_) | Self::Scan(_) if model.current().is_none_or(|t| t.is_radio()) => None,
             Self::Play if active => None,
             Self::Pause if !active => None,
             Self::Play | Self::Pause | Self::Toggle => Some(Action::PlayPause),
@@ -163,6 +177,8 @@ impl RemoteAction {
                 && listed_position(model, uid) == Some(model.queue_position))
             .then_some(Action::PlayPause),
             Self::Shuffle(_) | Self::Repeat(_) => None,
+            Self::Jump(true) | Self::Scan(true) => Some(Action::SeekForward),
+            Self::Jump(false) | Self::Scan(false) => Some(Action::SeekBackward),
         }
     }
     /// What a remote asks for beyond the buttons: another queue entry, or a setting. BlueZ passes a
@@ -194,7 +210,24 @@ impl RemoteAction {
                 };
                 (mode != current).then_some(Effect::SetRepeat(mode))
             }
-            Self::Play | Self::Pause | Self::Toggle | Self::Next | Self::Previous => None,
+            Self::Play
+            | Self::Pause
+            | Self::Toggle
+            | Self::Next
+            | Self::Previous
+            | Self::Scan(_)
+            | Self::Jump(_) => None,
+        }
+    }
+    /// What the player does for this request where its buttons say `effect`: a press of
+    /// fast-forward or rewind moves ten seconds where a held button makes one step.
+    pub fn resize(self, model: &AppModel, effect: Effect) -> Effect {
+        match (self, effect) {
+            (Self::Jump(forward), Effect::Seek(_)) => {
+                let by = if forward { JUMP_MS } else { -JUMP_MS };
+                Effect::SeekTo(model.position_ms.saturating_add_signed(by))
+            }
+            (_, effect) => effect,
         }
     }
 }
@@ -471,7 +504,7 @@ impl Told {
         } else {
             self.position_us(at)
         };
-        let slack = if value.paced && value.status == self.view.status {
+        let slack = if value.paced && value.status == "Playing" && self.view.status == "Playing" {
             PACED_SEEK_US
         } else {
             SEEK_US
@@ -568,8 +601,15 @@ impl Player {
                 let c: Connection = channel.into();
                 let authorized = Arc::new(Mutex::new(String::new()));
                 let auth = authorized.clone();
+                // The held button's direction: 1 forward, -1 back, 0 none.
+                let scan = Arc::new(AtomicI32::new(0));
+                let scanning = scan.clone();
+                let mut next_step = Instant::now();
+                // The hold under way: its direction, and when it began.
+                let mut held: Option<(i32, Instant)> = None;
                 let current = shared.clone();
                 let commands = sender.clone();
+                let stepped = notify.clone();
                 let notify = notify.clone();
                 let mut rule = MatchRule::new_method_call();
                 rule.path = Some(PLAYER.into());
@@ -599,6 +639,13 @@ impl Player {
                             (IFACE, "PlayPause") => Some(RemoteAction::Toggle),
                             (IFACE, "Next") => Some(RemoteAction::Next),
                             (IFACE, "Previous") => Some(RemoteAction::Previous),
+                            (IFACE, "Scan") => {
+                                if let Ok(direction) = msg.read1::<i32>() {
+                                    scanning.store(direction.signum(), Ordering::Relaxed);
+                                    response = Some(msg.method_return());
+                                }
+                                None
+                            }
                             (IFACE, "PlayQueueEntry") => {
                                 msg.read1::<u64>().ok().map(RemoteAction::PlayEntry)
                             }
@@ -647,6 +694,10 @@ impl Player {
                             .method_call("org.freedesktop.DBus", "GetNameOwner", ("org.bluez",));
                         let owner = result.map(|v| v.0).unwrap_or_default();
                         if let Ok(mut a) = authorized.lock() {
+                            // Another BlueZ will not say that the button was let go.
+                            if *a != owner {
+                                scan.store(0, Ordering::Relaxed);
+                            }
                             *a = owner.clone();
                         }
                         if owner != registered && !owner.is_empty() {
@@ -697,6 +748,11 @@ impl Player {
                         );
                     }
                     let watch = c.channel().watch();
+                    let wait = if scan.load(Ordering::Relaxed) == 0 {
+                        Duration::from_secs(1)
+                    } else {
+                        next_step.saturating_duration_since(Instant::now())
+                    };
                     // Bus commands, projection changes and shutdown wake immediately.
                     // The existing bounded registration retry/health deadline remains.
                     if crate::native::bluetooth_wait(
@@ -704,7 +760,7 @@ impl Player {
                         watch.read,
                         watch.write,
                         wake_reader.as_raw_fd(),
-                        Duration::from_secs(1),
+                        wait,
                     )
                     .is_err()
                     {
@@ -718,7 +774,37 @@ impl Player {
                     }
                     let mut failed = false;
                     for _ in 0..64 {
-                        match c.process(Duration::ZERO) {
+                        let processed = c.process(Duration::ZERO);
+                        // After each message, so a press and release that came together still
+                        // make one step.
+                        let direction = scan.load(Ordering::Relaxed);
+                        let step = match held {
+                            _ if direction == 0 => {
+                                held = None;
+                                None
+                            }
+                            Some((held_direction, since)) if held_direction == direction => {
+                                if Instant::now() < next_step {
+                                    None
+                                } else if since.elapsed() > SCAN_LIMIT {
+                                    scan.store(0, Ordering::Relaxed);
+                                    None
+                                } else {
+                                    next_step = Instant::now() + SCAN_STEP;
+                                    Some(RemoteAction::Scan(direction > 0))
+                                }
+                            }
+                            _ => {
+                                held = Some((direction, Instant::now()));
+                                next_step = Instant::now() + SCAN_AFTER;
+                                Some(RemoteAction::Jump(direction > 0))
+                            }
+                        };
+                        // A full queue means a late main loop: that step is left out.
+                        if step.is_some_and(|step| sender.try_send(step).is_ok()) {
+                            stepped();
+                        }
+                        match processed {
                             Ok(true) => {}
                             Ok(false) => break,
                             Err(_) => {
@@ -797,6 +883,38 @@ mod tests {
             Some(Action::PlayPause)
         );
         assert_eq!(RemoteAction::Next.semantic(&model), Some(Action::NextTrack));
+        // No song to move in.
+        assert_eq!(RemoteAction::Scan(false).semantic(&model), None);
+        assert_eq!(RemoteAction::Jump(true).semantic(&model), None);
+        let song = reborn_core::Track {
+            id: 1,
+            online: true,
+            ..Default::default()
+        };
+        let mut queued = AppModel::default();
+        queued.replace_queue(vec![song], 0).unwrap();
+        assert_eq!(
+            RemoteAction::Scan(false).semantic(&queued),
+            Some(Action::SeekBackward)
+        );
+        queued.position_ms = 4_000;
+        assert_eq!(
+            RemoteAction::Jump(true).semantic(&queued),
+            Some(Action::SeekForward)
+        );
+        assert_eq!(
+            RemoteAction::Jump(true).resize(&queued, Effect::Seek(1)),
+            Effect::SeekTo(14_000)
+        );
+        assert_eq!(
+            RemoteAction::Jump(false).resize(&queued, Effect::Seek(-1)),
+            Effect::SeekTo(0)
+        );
+        // Where the buttons do nothing, so does the remote.
+        assert_eq!(
+            RemoteAction::Jump(true).resize(&queued, Effect::None),
+            Effect::None
+        );
         assert_eq!(View::model(&model).status, "Playing");
         model.playback = PlaybackState::Paused;
         assert_eq!(RemoteAction::Pause.semantic(&model), None);
@@ -888,6 +1006,11 @@ mod tests {
         view.status = "Paused".into();
         let seeked = told.update(view, at(26)).and_then(|u| u.seeked);
         assert_eq!(seeked, Some(40_000_000), "a pause puts it right");
+        // A ten second jump while paused is as far as drift may go, and is still told.
+        let mut view = told.view.clone();
+        view.position_us = 30_000_000;
+        let seeked = told.update(view, at(27)).and_then(|u| u.seeked);
+        assert_eq!(seeked, Some(30_000_000));
     }
 
     #[test]
@@ -1244,6 +1367,10 @@ mod tests {
                         value
                             .map(|(p,)| p["PlaybackStatus"].0.as_str().unwrap().to_owned())
                             .map_err(|e| e.to_string())
+                    } else if let Some(direction) = method.strip_prefix("Scan ") {
+                        let direction: i32 = direction.parse().unwrap();
+                        let value: Result<(), _> = proxy.method_call(IFACE, "Scan", (direction,));
+                        value.map(|()| "ok".into()).map_err(|e| e.to_string())
                     } else {
                         let value: Result<(), _> = proxy.method_call(IFACE, method, ());
                         value.map(|()| "ok".into()).map_err(|e| e.to_string())
@@ -1363,6 +1490,32 @@ mod tests {
                 wanted
             );
         }
+        // A held rewind jumps, then steps on and on, until it is let go.
+        requests.send((owner.clone(), "Scan -1".into())).unwrap();
+        assert!(answers
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+            .is_ok());
+        assert_eq!(
+            player.actions.recv_timeout(Duration::from_secs(1)).unwrap(),
+            RemoteAction::Jump(false)
+        );
+        for _ in 0..3 {
+            assert_eq!(
+                player.actions.recv_timeout(Duration::from_secs(3)).unwrap(),
+                RemoteAction::Scan(false)
+            );
+        }
+        requests.send((owner.clone(), "Scan 0".into())).unwrap();
+        assert!(answers
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+            .is_ok());
+        while player.actions.try_recv().is_ok() {}
+        assert!(player
+            .actions
+            .recv_timeout(Duration::from_millis(400))
+            .is_err());
         let unauthorized = connect(&address).unwrap();
         let denied: Result<(), _> = unauthorized
             .with_proxy(owner, PLAYER, Duration::from_secs(2))
