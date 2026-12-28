@@ -331,3 +331,41 @@ fn every_codec_gets_its_cover_early_in_the_song_and_after_a_gapless_boundary() {
         );
     }
 }
+
+/// A song without a cover says so (an empty picture), so Now Playing drops the last song's colour.
+#[test]
+fn a_song_without_a_cover_reports_an_empty_picture() {
+    let clock = Arc::new(Mutex::new(Clock::default()));
+    let mut p = playback(&clock);
+    let track = fixture("book-chapters.mp3");
+    p.switch_and_wait(1).unwrap();
+    let started = Instant::now();
+    p.start_with_gapless(LoadRequest {
+        music_root: track.path.parent().unwrap().into(),
+        track,
+        entry_id: QueueEntryId(1),
+        queue: Vec::new(),
+        queue_entry_ids: Vec::new(),
+        position: 0,
+        spec: bluetooth(),
+        generation: 1,
+        dsp: DspConfig::with_volume(100),
+        gapless_enabled: true,
+        id: 1,
+        fade_in: false,
+    })
+    .unwrap();
+    let mut picture = None;
+    while picture.is_none() && started.elapsed() < Duration::from_secs(8) {
+        if let Ok(PlaybackEvent::Artwork { bytes, .. }) =
+            p.events.recv_timeout(Duration::from_millis(20))
+        {
+            picture = Some(bytes);
+        }
+    }
+    assert_eq!(
+        picture,
+        Some(Vec::new()),
+        "an empty picture for a bare song"
+    );
+}

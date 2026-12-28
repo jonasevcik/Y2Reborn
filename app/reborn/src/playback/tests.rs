@@ -2257,3 +2257,11 @@ fn a_bluetooth_sink_is_topped_up_with_silence_not_left_to_run_dry() {
         0
     );
 }
+
+#[test]
+fn an_empty_picture_never_waits_for_a_full_event_queue() {
+    let (tx, _rx) = sync_channel(1);
+    emit(&tx, Event::TrackEnded { generation: 1 });
+    // The queue is full: a blocking send would hang here.
+    emit_artwork(&tx, 1, QueueEntryId(1), 1, Vec::new());
+}

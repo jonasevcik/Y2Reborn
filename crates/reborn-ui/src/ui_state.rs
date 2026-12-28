@@ -497,6 +497,7 @@ impl Ui {
         if closed_scrub {
             self.scrub = None;
         }
+        let closed_tune = self.tune_closed(m);
         before
             != (
                 self.usb_state,
@@ -507,6 +508,7 @@ impl Ui {
             || ticked
             || flashed
             || closed_scrub
+            || closed_tune
     }
 
     /// The banner that stays while the battery is critical (Y2Reborn #238): until the critical
