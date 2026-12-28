@@ -7,7 +7,7 @@ use dbus::{
     message::MatchRule,
     Message, Path,
 };
-use reborn_core::{Action, AppModel, PlaybackState};
+use reborn_core::{Action, AppModel, Effect, PlaybackState, RepeatMode, ShuffleMode};
 use reborn_observability::{HealthState, Observer};
 use std::{
     collections::HashMap,
@@ -24,6 +24,7 @@ use std::{
 
 const PLAYER: &str = "/org/reborn/player";
 const IFACE: &str = "org.mpris.MediaPlayer2.Player";
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 /// A position this far from the one BlueZ works out itself was a seek.
 const SEEK_US: u64 = 2_000_000;
 /// While a book plays at another speed it drifts from BlueZ's clock all the time, so it is
@@ -37,6 +38,8 @@ pub enum RemoteAction {
     Toggle,
     Next,
     Previous,
+    Shuffle(bool),
+    Repeat(RepeatMode),
 }
 impl RemoteAction {
     pub fn semantic(self, model: &AppModel) -> Option<Action> {
@@ -50,7 +53,53 @@ impl RemoteAction {
             Self::Play | Self::Pause | Self::Toggle => Some(Action::PlayPause),
             Self::Next => Some(Action::NextTrack),
             Self::Previous => Some(Action::PreviousTrack),
+            Self::Shuffle(_) | Self::Repeat(_) => None,
         }
+    }
+    /// The setting a remote asks to change. BlueZ passes a value on only when it differs from
+    /// the one it was told, so asking for "on" (or repeat all) while that is set is the remote's
+    /// "group", which Reborn has not: it counts as the next step, off, or a remote going through
+    /// the values would stay there. On is song shuffle; albums are chosen on the player.
+    pub fn setting(self, model: &AppModel) -> Option<Effect> {
+        match self {
+            Self::Shuffle(on) => {
+                let was_on = model.settings.shuffle_mode() != ShuffleMode::Off;
+                let mode = if on && !was_on {
+                    ShuffleMode::Songs
+                } else {
+                    ShuffleMode::Off
+                };
+                (on || was_on).then_some(Effect::SetShuffle(mode))
+            }
+            Self::Repeat(asked) => {
+                let current = model.settings.repeat;
+                let mode = if asked == current && asked == RepeatMode::All {
+                    RepeatMode::Off
+                } else {
+                    asked
+                };
+                (mode != current).then_some(Effect::SetRepeat(mode))
+            }
+            Self::Play | Self::Pause | Self::Toggle | Self::Next | Self::Previous => None,
+        }
+    }
+}
+
+/// `Properties.Set` as BlueZ sends it for the remote's shuffle and repeat.
+fn requested_setting(msg: &Message) -> Option<RemoteAction> {
+    let mut args = msg.iter_init();
+    if args.read::<&str>().ok()? != IFACE {
+        return None;
+    }
+    match args.read::<&str>().ok()? {
+        "Shuffle" => Some(RemoteAction::Shuffle(args.read::<Variant<bool>>().ok()?.0)),
+        "LoopStatus" => match args.read::<Variant<&str>>().ok()?.0 {
+            "None" => Some(RemoteAction::Repeat(RepeatMode::Off)),
+            "Track" => Some(RemoteAction::Repeat(RepeatMode::Track)),
+            "Playlist" => Some(RemoteAction::Repeat(RepeatMode::All)),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -68,6 +117,11 @@ pub struct View {
     can_previous: bool,
     /// Playing at another speed than 1x.
     paced: bool,
+    /// The track's number on its album, or the chapter's in its book; 0 without one.
+    track_number: u32,
+    genre: String,
+    shuffle: bool,
+    repeat: RepeatMode,
 }
 impl Default for View {
     fn default() -> Self {
@@ -85,6 +139,7 @@ impl View {
             if let Some(at) = book.chapter_at(part, model.position_ms) {
                 let (start, length) = book.chapter_span(at).unwrap_or((0, 0));
                 view.title = bounded(&book.chapters[at].title);
+                view.track_number = u32::try_from(at + 1).unwrap_or_default();
                 view.album = bounded(&book.title);
                 if !book.author.is_empty() {
                     view.artist = bounded(&book.author);
@@ -130,6 +185,10 @@ impl View {
             can_next: !model.queue.is_empty(),
             can_previous: !model.queue.is_empty(),
             paced: false,
+            track_number: track.map(|t| t.track).unwrap_or_default(),
+            genre: track.map(|t| bounded(&t.genre)).unwrap_or_default(),
+            shuffle: model.settings.shuffle,
+            repeat: model.settings.repeat,
         }
     }
     fn properties(&self) -> PropMap {
@@ -146,6 +205,16 @@ impl View {
             Variant(Box::new(vec![self.artist.clone()])),
         );
         metadata.insert("xesam:album".into(), Variant(Box::new(self.album.clone())));
+        if let Ok(number @ 1..) = i32::try_from(self.track_number) {
+            metadata.insert("xesam:trackNumber".into(), Variant(Box::new(number)));
+        }
+        if !self.genre.is_empty() {
+            // BlueZ takes the first of the list, so the tag goes as one.
+            metadata.insert(
+                "xesam:genre".into(),
+                Variant(Box::new(vec![self.genre.clone()])),
+            );
+        }
         let mut p = PropMap::new();
         p.insert("Metadata".into(), Variant(Box::new(metadata)));
         p.insert(
@@ -153,6 +222,15 @@ impl View {
             Variant(Box::new(self.status.clone())),
         );
         p.insert("Position".into(), Variant(Box::new(self.position_us)));
+        // The name the remote lists the player by.
+        p.insert("Identity".into(), Variant(Box::new("Reborn".to_owned())));
+        p.insert("Shuffle".into(), Variant(Box::new(self.shuffle)));
+        let repeat = match self.repeat {
+            RepeatMode::Off => "None",
+            RepeatMode::Track => "Track",
+            RepeatMode::All => "Playlist",
+        };
+        p.insert("LoopStatus".into(), Variant(Box::new(repeat.to_owned())));
         for (name, value) in [
             ("CanControl", true),
             ("CanPlay", self.can_play),
@@ -167,9 +245,10 @@ impl View {
     }
     /// The same song or chapter, described the same way.
     fn same_item(&self, other: &Self) -> bool {
-        (self.track, self.length_us) == (other.track, other.length_us)
-            && (&self.title, &self.artist, &self.album)
-                == (&other.title, &other.artist, &other.album)
+        (self.track, self.length_us, self.track_number)
+            == (other.track, other.length_us, other.track_number)
+            && (&self.title, &self.artist, &self.album, &self.genre)
+                == (&other.title, &other.artist, &other.album, &other.genre)
     }
     /// The properties that differ from `last`. BlueZ takes every `Metadata` for a new track (the
     /// position goes back to 0 and the remote is told), so it goes only with a new item.
@@ -181,6 +260,8 @@ impl View {
             "CanPlay" | "CanPause" => self.can_play != last.can_play,
             "CanGoNext" => self.can_next != last.can_next,
             "CanGoPrevious" => self.can_previous != last.can_previous,
+            "Shuffle" => self.shuffle != last.shuffle,
+            "LoopStatus" => self.repeat != last.repeat,
             _ => false,
         });
         changed
@@ -246,11 +327,7 @@ impl Update {
     /// The properties first: new metadata resets the position that `Seeked` then gives.
     fn send(self, c: &Connection) {
         if !self.changed.is_empty() {
-            if let Ok(signal) = Message::new_signal(
-                PLAYER,
-                "org.freedesktop.DBus.Properties",
-                "PropertiesChanged",
-            ) {
+            if let Ok(signal) = Message::new_signal(PLAYER, PROPERTIES, "PropertiesChanged") {
                 let _ = c.send(signal.append3(IFACE, self.changed, Vec::<String>::new()));
             }
         }
@@ -340,22 +417,21 @@ impl Player {
                         let interface = msg.interface().map(|v| v.to_string()).unwrap_or_default();
                         let member = msg.member().map(|v| v.to_string()).unwrap_or_default();
                         let mut response = None;
-                        if interface == IFACE {
-                            let action = match member.as_str() {
-                                "Play" => Some(RemoteAction::Play),
-                                "Pause" | "Stop" => Some(RemoteAction::Pause),
-                                "PlayPause" => Some(RemoteAction::Toggle),
-                                "Next" => Some(RemoteAction::Next),
-                                "Previous" => Some(RemoteAction::Previous),
-                                _ => None,
-                            };
-                            if let Some(action) = action {
-                                if commands.try_send(action).is_ok() {
-                                    notify();
-                                    response = Some(msg.method_return());
-                                }
+                        let action = match (interface.as_str(), member.as_str()) {
+                            (IFACE, "Play") => Some(RemoteAction::Play),
+                            (IFACE, "Pause" | "Stop") => Some(RemoteAction::Pause),
+                            (IFACE, "PlayPause") => Some(RemoteAction::Toggle),
+                            (IFACE, "Next") => Some(RemoteAction::Next),
+                            (IFACE, "Previous") => Some(RemoteAction::Previous),
+                            (PROPERTIES, "Set") => requested_setting(&msg),
+                            _ => None,
+                        };
+                        if let Some(action) = action {
+                            if commands.try_send(action).is_ok() {
+                                notify();
+                                response = Some(msg.method_return());
                             }
-                        } else if interface == "org.freedesktop.DBus.Properties" {
+                        } else if interface == PROPERTIES {
                             if let Ok(shared) = current.lock() {
                                 let view = &shared.0;
                                 if member == "GetAll"
@@ -636,6 +712,63 @@ mod tests {
     }
 
     #[test]
+    fn number_genre_shuffle_and_repeat_reach_the_remote_and_back() {
+        use reborn_core::Track;
+        let mut model = AppModel::default();
+        let song = Track {
+            id: 1,
+            track: 5,
+            genre: "Jazz".into(),
+            duration_ms: 1_000,
+            online: true,
+            ..Default::default()
+        };
+        model.replace_queue(vec![song], 0).unwrap();
+        let before = View::model(&model);
+        let properties = before.properties();
+        let metadata = dbus::arg::prop_cast::<PropMap>(&properties, "Metadata").unwrap();
+        // BlueZ refuses any other type for the number.
+        assert_eq!(
+            dbus::arg::prop_cast::<i32>(metadata, "xesam:trackNumber"),
+            Some(&5)
+        );
+        assert_eq!(
+            dbus::arg::prop_cast::<Vec<String>>(metadata, "xesam:genre"),
+            Some(&vec!["Jazz".to_owned()])
+        );
+        model.settings.set_shuffle_mode(ShuffleMode::Albums);
+        model.settings.repeat = RepeatMode::All;
+        let changed = View::model(&model).changes(&before);
+        let mut names: Vec<&String> = changed.keys().collect();
+        names.sort();
+        assert_eq!(names, ["LoopStatus", "Shuffle"]);
+        // "On" or "all" again is the remote's third value: the next step is off.
+        let off = Some(Effect::SetShuffle(ShuffleMode::Off));
+        assert_eq!(RemoteAction::Shuffle(true).setting(&model), off);
+        assert_eq!(RemoteAction::Shuffle(false).setting(&model), off);
+        assert_eq!(
+            RemoteAction::Repeat(RepeatMode::All).setting(&model),
+            Some(Effect::SetRepeat(RepeatMode::Off))
+        );
+        assert_eq!(
+            RemoteAction::Repeat(RepeatMode::Track).setting(&model),
+            Some(Effect::SetRepeat(RepeatMode::Track))
+        );
+        assert_eq!(RemoteAction::Repeat(RepeatMode::Off).semantic(&model), None);
+        model.settings.set_shuffle_mode(ShuffleMode::Off);
+        model.settings.repeat = RepeatMode::Track;
+        assert_eq!(RemoteAction::Shuffle(false).setting(&model), None);
+        assert_eq!(
+            RemoteAction::Shuffle(true).setting(&model),
+            Some(Effect::SetShuffle(ShuffleMode::Songs))
+        );
+        assert_eq!(
+            RemoteAction::Repeat(RepeatMode::Track).setting(&model),
+            None
+        );
+    }
+
+    #[test]
     fn an_audiobook_shows_its_chapter_book_and_author() {
         use reborn_core::{books, Track};
         let part = Track {
@@ -779,7 +912,14 @@ mod tests {
                 service.process(Duration::from_millis(10)).unwrap();
                 if let Ok((owner, method)) = commands.try_recv() {
                     let proxy = service.with_proxy(owner, PLAYER, Duration::from_secs(2));
-                    let response = if method == "GetAll" {
+                    let response = if method == "Shuffle" || method == "LoopStatus" {
+                        let value: Result<(), _> = if method == "Shuffle" {
+                            proxy.method_call(PROPERTIES, "Set", (IFACE, &method, Variant(true)))
+                        } else {
+                            proxy.method_call(PROPERTIES, "Set", (IFACE, &method, Variant("Track")))
+                        };
+                        value.map(|()| "ok".into()).map_err(|e| e.to_string())
+                    } else if method == "GetAll" {
                         let value: Result<(PropMap,), _> = proxy.method_call(
                             "org.freedesktop.DBus.Properties",
                             "GetAll",
@@ -879,6 +1019,21 @@ mod tests {
             signals.recv_timeout(Duration::from_secs(3)).unwrap().0,
             "Seeked"
         );
+        // The remote's shuffle and repeat arrive as property writes.
+        for (name, wanted) in [
+            ("Shuffle", RemoteAction::Shuffle(true)),
+            ("LoopStatus", RemoteAction::Repeat(RepeatMode::Track)),
+        ] {
+            requests.send((owner.clone(), name.into())).unwrap();
+            answers
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                player.actions.recv_timeout(Duration::from_secs(1)).unwrap(),
+                wanted
+            );
+        }
         let unauthorized = connect(&address).unwrap();
         let denied: Result<(), _> = unauthorized
             .with_proxy(owner, PLAYER, Duration::from_secs(2))
