@@ -383,14 +383,19 @@ fn skinned_overlays(
     let mut sheet: Option<(String, String, Vec<Item>, usize, bool, bool)> = None;
     if let Some(alert) = &ui.alert {
         sheet = Some(match alert {
-            Alert::BluetoothFailed { name, .. } => (
-                "Couldn't Connect".into(),
-                format!("{name} did not answer. Check that it is on and in range."),
-                vec![Item::new("Cancel", ""), Item::new("Try Again", "")],
-                ui.alert_focus(),
-                false,
-                true,
-            ),
+            Alert::BluetoothFailed {
+                name, operation, ..
+            } => {
+                let (title, body) = bluetooth_failure(ui, name, operation);
+                (
+                    title.into(),
+                    body,
+                    vec![Item::new("Cancel", ""), Item::new("Try Again", "")],
+                    ui.alert_focus(),
+                    false,
+                    true,
+                )
+            }
             Alert::BatteryLow => (
                 "Battery Low".into(),
                 m.platform
@@ -405,10 +410,11 @@ fn skinned_overlays(
             ),
         });
     } else if let Some(pair) = &ui.pairing {
+        let (title, buttons) = pairing_words(ui);
         sheet = Some((
-            "Pair with This Device?".into(),
+            title.into(),
             pair.clone(),
-            vec![Item::new("Pair", ""), Item::new("Cancel", "")],
+            buttons.iter().map(|label| Item::new(*label, "")).collect(),
             ui.pairing_focus,
             false,
             true,
@@ -559,6 +565,28 @@ fn skinned_overlays(
     skin::remap(c, at, &skin.palette, ui.cover_accent());
 }
 
+/// The pairing dialog's title and buttons: a question to answer, or a code only shown, which
+/// stays until the pairing ends.
+fn pairing_words(ui: &Ui) -> (&'static str, &'static [&'static str]) {
+    if ui.pairing_answered {
+        ("Pairing", &[])
+    } else {
+        ("Pair with This Device?", &["Pair", "Cancel"])
+    }
+}
+
+/// The failure dialog's title and words: a pairing has the radio daemon's reason (the other
+/// device may well have answered, and declined).
+fn bluetooth_failure(ui: &Ui, name: &str, operation: &str) -> (&'static str, String) {
+    if operation != "pair" {
+        let body = format!("{name} did not answer. Check that it is on and in range.");
+        return ("Couldn't Connect", body);
+    }
+    let reason = ui.bluetooth.problem.clone();
+    let body = reason.unwrap_or_else(|| format!("Pairing with {name} failed."));
+    ("Couldn't Pair", body)
+}
+
 /// The sheet, dialog or entry surface above the screen, then toasts and the
 /// volume line.
 fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
@@ -570,14 +598,13 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
             icon: None,
         };
         match alert {
-            Alert::BluetoothFailed { name, .. } => components::dialog(
-                c,
-                "Couldn't Connect",
-                &format!("{name} did not answer. Check that it is on and in range."),
-                &[ok("Cancel"), ok("Try Again")],
-                ui.alert_focus(),
-                false,
-            ),
+            Alert::BluetoothFailed {
+                name, operation, ..
+            } => {
+                let (title, body) = bluetooth_failure(ui, name, operation);
+                let rows = [ok("Cancel"), ok("Try Again")];
+                components::dialog(c, title, &body, &rows, ui.alert_focus(), false);
+            }
             Alert::BatteryLow => {
                 let body = m
                     .platform
@@ -589,27 +616,17 @@ fn overlays(c: &mut Canvas, ui: &Ui, m: &AppModel, tracks: &[Track]) {
             }
         }
     } else if let Some(pair) = &ui.pairing {
-        components::dialog(
-            c,
-            "Pair with This Device?",
-            pair,
-            &[
-                SheetRow {
-                    label: "Pair",
-                    detail: "",
-                    enabled: true,
-                    icon: None,
-                },
-                SheetRow {
-                    label: "Cancel",
-                    detail: "",
-                    enabled: true,
-                    icon: None,
-                },
-            ],
-            ui.pairing_focus,
-            false,
-        );
+        let (title, buttons) = pairing_words(ui);
+        let rows: Vec<SheetRow> = buttons
+            .iter()
+            .map(|label| SheetRow {
+                label,
+                detail: "",
+                enabled: true,
+                icon: None,
+            })
+            .collect();
+        components::dialog(c, title, pair, &rows, ui.pairing_focus, false);
     } else if let Some(k) = &ui.keyboard {
         crate::keyboard::draw(c, ui, m, tracks, k);
     } else if m.navigation.modal.is_some() {

@@ -511,6 +511,8 @@ pub struct Ui {
     pub lastfm: LastFmView,
     pub share: ShareView,
     pub pairing: Option<String>,
+    /// The code in `pairing` is answered already: it stays until the pairing ends, Back cancels.
+    pub pairing_answered: bool,
     pub pairing_focus: usize,
     /// The Brightness card follows the wheel until Select or Back.
     pub(crate) adjusting_brightness: bool,
