@@ -1,7 +1,14 @@
+mod hires_health;
 mod native;
+mod wired_rates;
+pub use hires_health::hires_broken;
 pub use native::{initialize_logging, wired_configure, wired_device, wired_epoch, AlsaSink};
 use reborn_core::{AudioOutput, BluetoothPcm, PcmFormat};
+pub use reborn_platform::audio_policy::{
+    available as hires_available, profile as hires_profile, Profile as HiresProfile,
+};
 use serde::Serialize;
+pub use wired_rates::{wired_rate, WIRED_RATE, WIRED_RATE_48K};
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Parameters {
     pub rate: u32,
@@ -39,6 +46,12 @@ pub struct SinkSpec {
     /// Wired: the internal speaker instead of the headphone jack (#28). The
     /// kernel routes the DAC to the amplifier while its Speaker pin is on.
     pub speaker: bool,
+    /// Wired: this sink is the experimental 24-bit PCM (`hires`), not the standard one.
+    pub hires: bool,
+    /// Wired: the plan was made with the 24-bit output on and offered, so a source deeper than
+    /// 16 bits belongs on it and any other source on the standard sink (a gapless join and a
+    /// kept sink check this through `fits_track`).
+    pub hires_wanted: bool,
 }
 impl SinkSpec {
     pub fn validate_bluetooth_observation(&self, pcm: &BluetoothPcm) -> Result<(), String> {
@@ -69,6 +82,18 @@ impl SinkSpec {
             );
         }
         Ok(())
+    }
+    /// Whether a source at `source_rate` plays in this sink at the rate a fresh plan would give
+    /// it: always on Bluetooth (the headphones set the rate), on the wired output when its rate
+    /// is the source family's (`wired_rate`). A kept sink and a gapless join need this.
+    pub fn fits_source(&self, source_rate: u32) -> bool {
+        !matches!(self.output, AudioOutput::Wired) || self.rate == wired_rate(source_rate)
+    }
+    /// `fits_source`, and the sink is the kind this source's depth calls for: with the 24-bit
+    /// output on, a source deeper than 16 bits plays on it and every other source does not.
+    /// `source_bits` is 0 where the depth is unknown (a lossy codec, a station).
+    pub fn fits_track(&self, source_rate: u32, source_bits: u32) -> bool {
+        self.fits_source(source_rate) && (!self.hires_wanted || self.hires == (source_bits > 16))
     }
 }
 
@@ -111,6 +136,8 @@ mod bluetooth_contract_tests {
             fallback: false,
             fallback_reason: String::new(),
             speaker: false,
+            hires: false,
+            hires_wanted: false,
         }
     }
 
@@ -174,12 +201,6 @@ pub trait AudioSink {
         false
     }
 }
-/// The headphone output's only rate, as on the stock firmware. The DAC's
-/// crystal (22.5792 MHz) clocks 44.1 kHz directly; 48 kHz needs the codec's
-/// PLL, which stock never runs (its only output rate is 44.1 kHz) and which
-/// knocks the crystal out on some players (#52). The SoC's I2S offers 44.1
-/// and 48 kHz only, so every wired source is converted to 44.1 kHz.
-pub const WIRED_RATE: u32 = 44_100;
 pub fn valid_address(s: &str) -> bool {
     s.len() == 17
         && s.split(':').count() == 6
@@ -193,10 +214,6 @@ mod tests {
     fn addresses_cannot_inject_pcm_options() {
         assert!(valid_address("12:34:56:78:90:AB"));
         assert!(!valid_address("12:34:56:78:90:AB,PROFILE=hfp"));
-    }
-    #[test]
-    fn the_wired_rate_runs_from_the_crystal_without_the_pll() {
-        assert_eq!(22_579_200 % WIRED_RATE, 0);
     }
     #[test]
     fn missing_sink_is_error() {

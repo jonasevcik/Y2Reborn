@@ -99,6 +99,8 @@ fn test_spec() -> SinkSpec {
         fallback: false,
         fallback_reason: String::new(),
         speaker: false,
+        hires: false,
+        hires_wanted: false,
     }
 }
 
@@ -225,14 +227,45 @@ fn new_sink_opens_only_after_old_sink_release_acknowledges() {
 #[test]
 fn a_kept_wired_sink_is_taken_only_where_the_plan_would_give_it() {
     let kept = test_spec();
+    assert_eq!(kept.rate, 44_100);
     let wired = AudioOutput::Wired;
-    assert!(keeps_wired_sink(&kept, &wired));
-    // A sink some other plan gave (not the 44.1 kHz all wired plans give).
+    // A 44.1 kHz-family track plays on in the 44.1 kHz sink, a 48 kHz-family one reopens it.
+    assert!(keeps_wired_sink(&kept, &wired, 44_100, 16));
+    assert!(keeps_wired_sink(&kept, &wired, 88_200, 16));
+    assert!(!keeps_wired_sink(&kept, &wired, 96_000, 16));
+    // And the other way round: a 48 kHz sink keeps the 48 kHz family only.
+    let mut at_48k = test_spec();
+    at_48k.rate = 48_000;
+    assert!(keeps_wired_sink(&at_48k, &wired, 48_000, 16));
+    assert!(keeps_wired_sink(&at_48k, &wired, 192_000, 16));
+    assert!(!keeps_wired_sink(&at_48k, &wired, 44_100, 16));
+    // A sink no wired plan gives.
     let mut other = test_spec();
-    other.rate = 48_000;
-    assert!(!keeps_wired_sink(&other, &wired));
+    other.rate = 32_000;
+    assert!(!keeps_wired_sink(&other, &wired, 32_000, 16));
     let bluetooth = AudioOutput::Bluetooth("12:34:56:78:90:AB".into());
-    assert!(!keeps_wired_sink(&kept, &bluetooth));
+    assert!(!keeps_wired_sink(&kept, &bluetooth, 44_100, 16));
+}
+
+#[test]
+fn with_24_bit_output_on_a_songs_depth_picks_the_kept_sink() {
+    let wired = AudioOutput::Wired;
+    // Off: depth never matters, as before.
+    let standard = test_spec();
+    assert!(keeps_wired_sink(&standard, &wired, 44_100, 24));
+    // On, standard sink open: a 16-bit song stays, a deeper one reopens on the 24-bit sink.
+    let mut on = test_spec();
+    on.hires_wanted = true;
+    assert!(keeps_wired_sink(&on, &wired, 44_100, 16));
+    assert!(keeps_wired_sink(&on, &wired, 44_100, 0));
+    assert!(!keeps_wired_sink(&on, &wired, 44_100, 24));
+    // On, 24-bit sink open: the other way round, and the rate family still counts.
+    let mut deep = on.clone();
+    deep.hires = true;
+    assert!(keeps_wired_sink(&deep, &wired, 44_100, 24));
+    assert!(keeps_wired_sink(&deep, &wired, 88_200, 32));
+    assert!(!keeps_wired_sink(&deep, &wired, 44_100, 16));
+    assert!(!keeps_wired_sink(&deep, &wired, 48_000, 24));
 }
 
 /// F61: the next station or song plays on in the kept Bluetooth sink while
@@ -426,4 +459,45 @@ fn a_rolled_back_output_change_keeps_the_library_and_book_progress() {
     assert_eq!(snapshot.library.tracks.len(), 1);
     assert!(!snapshot.library.scanning);
     assert_eq!(snapshot.output, AudioOutput::Wired);
+}
+
+/// The two wired PCMs exclude each other, and planning opens the device: a sink the sink thread
+/// keeps for wheel clicks (16-bit) has to be closed before a 24-bit one is planned.
+#[test]
+fn a_kept_click_sink_is_closed_before_the_next_sink_is_planned() {
+    let root = std::env::temp_dir().join(format!("reborn-plan-click-{}", std::process::id()));
+    let log = Observer::new(&root).unwrap();
+    let active = Arc::new(AtomicUsize::new(0));
+    let factory_active = active.clone();
+    let mut playback = Playback::with_sink(
+        log,
+        root,
+        Box::new(move |_, _, _| {
+            factory_active.fetch_add(1, Ordering::AcqRel);
+            Ok(Box::new(CountingSink {
+                active: factory_active.clone(),
+            }))
+        }),
+    )
+    .unwrap();
+    playback.cue(Some(test_spec()), crate::playback::Sound::Tick);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while active.load(Ordering::Acquire) == 0 {
+        assert!(std::time::Instant::now() < deadline, "no click sink opened");
+        std::thread::yield_now();
+    }
+    let mut open_at_plan = usize::MAX;
+    run_sink_reconfiguration(
+        &mut playback,
+        1,
+        |_| None,
+        || {
+            open_at_plan = active.load(Ordering::Acquire);
+            Ok(test_spec())
+        },
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(open_at_plan, 0);
+    playback.shutdown(2).unwrap();
 }
