@@ -216,7 +216,7 @@ pub fn now_playing(
     let (x0, x1) = (26., WIDTH - 26.);
     let amp = ui.ease("np:wave", None, if playing { 3.6 } else { 0. }, 6., 0.02);
     let phase = if ui.ui_motion {
-        crate::motion::phase(0.9)
+        crate::motion::phase(0.6)
     } else {
         0.
     };

@@ -325,13 +325,13 @@ pub fn slider(c: &mut Canvas, x: f32, cy: f32, w: f32, value: f32, lit: u32, kno
 }
 
 /// The Now Playing progress as a wave (Beta 7.2): the played part waves,
-/// the rest is the thin track. Not a perfect sine: a second, faster wave
+/// the rest is the thin track. Not a perfect sine: a weaker, shorter wave
 /// rides on the first and the height breathes along the line; it tapers in
 /// at the start and settles into the knob. `phase` moves it while music
 /// plays; `amp` (pixels) eases to 0 when paused, which lays it flat.
 ///
 /// Beta 8.38: it moves with the music (`levels`: louder is taller, bass
-/// swells it, highs ripple it; without levels it waves as before) and is
+/// swells it, highs raise the second wave; without levels its height is typical) and is
 /// drawn as one ribbon whose joints are shared, with edges that fade out
 /// over a pixel: smooth without MSAA, and no beading where pieces meet.
 #[allow(clippy::too_many_arguments)]
@@ -351,8 +351,8 @@ pub fn wave_progress(
     if head < x + w {
         c.rrect(head, cy - 2., x + w - head, 4., 2., color::TRACK);
     }
-    // Laid flat (paused): a clean line, as before the wave.
-    if amp < 0.25 {
+    // Laid flat (paused), or nothing played yet: a clean line and the knob.
+    if amp < 0.25 || head <= x {
         if head > x {
             c.rrect(x, cy - 2., head - x, 4., 2., lit);
         }
@@ -363,25 +363,27 @@ pub fn wave_progress(
     }
     // Typical music (about -18 dB) waves as tall as before; loud passages
     // up to a third more, quiet ones calmer.
-    let (scale, swell, sparkle) = match levels {
+    let (scale, swell, second) = match levels {
         Some(l) => (
             0.35 + 0.85 * (0.6 * l.mid + 0.4 * l.bass),
             l.bass - 0.5,
-            0.08 + 0.22 * l.high,
+            0.09 + 0.09 * l.high,
         ),
-        None => (1., 0., 0.22),
+        None => (1., 0., 0.15),
     };
+    // Both waves stay long against the line's width: a short one makes corners. A short
+    // played part tapers over less, or its two ends together would lay it flat.
+    let ends = ((head - x) / 2.).clamp(16., 22.);
     let y = |px: f32| -> f32 {
         let s = px - x;
-        let k = std::f32::consts::TAU / 34.;
-        let main = (k * s - phase).sin() * 0.78;
-        let ripple = (2.3 * k * s + 1.7 - 1.6 * phase).sin() * sparkle;
+        let main = (std::f32::consts::TAU / 44. * s - 0.8 * phase).sin() * 0.8;
+        let ripple = (std::f32::consts::TAU / 27. * s + 1.7 - 1.4 * phase).sin() * second;
         let breathe = 0.88 + 0.12 * (s / 57. + 0.6 * phase).sin() + 0.2 * swell;
         let smooth = |e: f32| {
             let e = e.clamp(0., 1.);
             e * e * (3. - 2. * e)
         };
-        let taper = smooth(s / 10.) * smooth((head - px) / 14.);
+        let taper = smooth(s / ends) * smooth((head - px) / ends);
         cy + amp * scale * taper * breathe * (main + ripple)
     };
     // The curve every 2 px, with its normal at each point.
