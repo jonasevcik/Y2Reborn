@@ -30,12 +30,18 @@ pub fn now_playing(
     };
     // Now Playing is the one screen that wears the cover's colour (UI v4).
     let accent = ui.cover_accent();
-    // The cover's colour washes the top of the screen; the bottom stays dark.
+    // The cover's colour washes the top of the screen; the bottom stays dark. A song without a
+    // cover has no wash, for its card to stand out.
+    let bare = components::bare(ui, has_art, t);
     let from = c.draw.len();
-    c.glow(150., 90., 300., 210., alpha(accent, 0x3C));
+    if !bare {
+        c.glow(150., 90., 300., 210., alpha(accent, 0x3C));
+    }
     c.part(Part::Glow, from, Place::new(150., 90., 600., 420.));
     let from = c.draw.len();
-    c.glow(420., 60., 160., 120., alpha(accent, 0x1E));
+    if !bare {
+        c.glow(420., 60., 160., 120., alpha(accent, 0x1E));
+    }
     c.fade_from_bottom(0., 120., WIDTH, HEIGHT - 120., 0x06070ADC);
     c.part(Part::Backdrop, from, Place::default());
     components::status_bar(c, ui, m, "", true);
@@ -66,6 +72,8 @@ pub fn now_playing(
     } else if radio {
         // A station without a logo (yet): its initials, as in the lists.
         components::initials_tile(c, crate::track_title(t), 26., 46., 176.);
+    } else if bare {
+        components::large_placeholder(c, 26., 46., 176., 15., t);
     } else {
         components::placeholder_of(c, 26., 46., 176., 15., 0, Some(t));
     }
