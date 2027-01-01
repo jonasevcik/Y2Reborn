@@ -148,6 +148,7 @@ impl Runtime {
             volume: self.model.settings.volume,
             wired_volume: self.model.settings.wired_volume,
             bluetooth_absolute_volume: self.model.settings.bluetooth_absolute_volume,
+            bluetooth_volumes: self.model.settings.bluetooth_volumes.clone(),
             loud_ok: self.model.settings.loud_ok,
             loud_seconds: self.model.settings.loud_seconds,
             music_directory: self.model.settings.music_directory.clone(),

@@ -966,6 +966,10 @@ pub struct Settings {
     /// whole loudness, Reborn's software level no longer applies to them.
     #[serde(default)]
     pub bluetooth_absolute_volume: bool,
+    /// The `volume` each of those headphones was last used at, by address: taking
+    /// the volume over again never starts them louder.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub bluetooth_volumes: std::collections::BTreeMap<String, u8>,
     #[serde(default)]
     pub codec_preference: CodecPreference,
     pub screen_timeout_seconds: u32,
@@ -1429,6 +1433,7 @@ impl Default for Settings {
             wired_volume: None,
             balance: 0,
             bluetooth_absolute_volume: false,
+            bluetooth_volumes: Default::default(),
             codec_preference: CodecPreference::Auto,
             screen_timeout_seconds: 60,
             battery_saver: BatterySaver::Automatic,
@@ -2823,6 +2828,21 @@ mod tests {
 #[cfg(test)]
 mod queue_window_tests {
     use super::{queue_window, AppModel, Track, MAX_QUEUE};
+
+    #[test]
+    fn headphone_volumes_stay_out_of_a_session_until_there_are_some() {
+        let mut settings = crate::Settings::default();
+        let saved = serde_json::to_value(&settings).unwrap();
+        assert!(saved.get("bluetooth_volumes").is_none());
+        let loaded: crate::Settings = serde_json::from_value(saved).unwrap();
+        assert!(loaded.bluetooth_volumes.is_empty());
+        settings
+            .bluetooth_volumes
+            .insert("01:02:03:04:05:06".into(), 24);
+        let saved = serde_json::to_value(&settings).unwrap();
+        let loaded: crate::Settings = serde_json::from_value(saved).unwrap();
+        assert_eq!(loaded.bluetooth_volumes, settings.bluetooth_volumes);
+    }
 
     #[test]
     fn a_large_collection_queues_a_window_around_the_selected_song() {

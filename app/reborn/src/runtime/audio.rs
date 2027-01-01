@@ -197,6 +197,7 @@ impl Runtime {
             previous.settings.volume = now.volume;
             previous.settings.wired_volume = now.wired_volume;
             previous.settings.bluetooth_absolute_volume = now.bluetooth_absolute_volume;
+            previous.settings.bluetooth_volumes = now.bluetooth_volumes.clone();
         }
     }
 
@@ -311,7 +312,15 @@ impl Runtime {
             } else {
                 wired
             };
-            let level = takeover_level(reported, software);
+            // Headphones may report full after pairing: they start no louder than
+            // they were last used, and ones never seen no louder than the jack.
+            let last = match &self.model.output {
+                AudioOutput::Bluetooth(address) => {
+                    self.model.settings.bluetooth_volumes.get(address).copied()
+                }
+                _ => None,
+            };
+            let level = takeover_level(reported, software, last.unwrap_or(wired));
             self.model.settings.wired_volume = Some(wired);
             self.model.settings.volume = avrcp_to_percent(level);
             self.model.settings.bluetooth_absolute_volume = true;
@@ -348,6 +357,19 @@ impl Runtime {
         }
         if self.bt_volume.unsent {
             self.send_bt_volume();
+        }
+        self.remember_bt_volume();
+    }
+    /// Notes the level the playing headphones are used at, for their next takeover.
+    fn remember_bt_volume(&mut self) {
+        let AudioOutput::Bluetooth(address) = &self.model.output else {
+            return;
+        };
+        let volume = self.model.settings.volume;
+        if self.model.settings.bluetooth_volumes.get(address) != Some(&volume) {
+            let volumes = &mut self.model.settings.bluetooth_volumes;
+            volumes.insert(address.clone(), volume);
+            self.dirty.mark_persistence();
         }
     }
     pub(crate) fn play_index(&mut self, index: usize, shuffle: ShuffleMode) -> Result<(), String> {

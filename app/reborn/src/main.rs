@@ -104,9 +104,17 @@ fn percent_to_avrcp(volume: u8) -> u8 {
     ((u32::from(volume.min(100)) * 127 + 50) / 100) as u8
 }
 /// The headphones' level when they take the volume over: their level times
-/// the software level they played at, so nothing gets louder.
-fn takeover_level(reported: u8, software: u8) -> u8 {
-    ((u16::from(reported.min(127)) * u16::from(software.min(100)) + 50) / 100) as u8
+/// the software level they played at, and at most `ceiling` percent, so
+/// nothing gets louder.
+fn takeover_level(reported: u8, software: u8, ceiling: u8) -> u8 {
+    let scaled = (u16::from(reported.min(127)) * u16::from(software.min(100)) + 50) / 100;
+    let scaled = scaled as u8;
+    // Compared as percent: a level between two percents must not creep down.
+    if avrcp_to_percent(scaled) > ceiling {
+        percent_to_avrcp(ceiling)
+    } else {
+        scaled
+    }
 }
 
 #[cfg(test)]
