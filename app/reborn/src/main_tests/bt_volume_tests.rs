@@ -1,4 +1,6 @@
-use super::{avrcp_to_percent, percent_to_avrcp, takeover_level};
+use super::{
+    avrcp_to_percent, level_under_headphones, percent_to_avrcp, takeover_level, volume_given_back,
+};
 
 #[test]
 fn levels_round_trip_and_a_takeover_never_gets_louder() {
@@ -12,6 +14,26 @@ fn levels_round_trip_and_a_takeover_never_gets_louder() {
     assert_eq!(takeover_level(127, 30), 38);
     assert_eq!(takeover_level(0, 100), 0);
     assert!((0..=127).all(|r| takeover_level(r, 55) <= r));
+}
+
+#[test]
+fn the_player_lowers_headphones_further_near_the_bottom_of_the_range() {
+    assert!((30..=100).all(|v| level_under_headphones(v) == 100));
+    assert_eq!(level_under_headphones(20), 80);
+    assert_eq!(level_under_headphones(10), 60);
+    assert_eq!(level_under_headphones(0), 0);
+    // Every step down is quieter, none jumps back up.
+    assert!((1..=30).all(|v| level_under_headphones(v - 1) < level_under_headphones(v)));
+}
+
+#[test]
+fn headphones_refusing_their_volume_are_never_made_louder() {
+    // Unplugged or switched away: the wired volume comes back as it was.
+    assert_eq!(volume_given_back(70, None), 70);
+    // Still playing, at the software level of a volume under the quiet range.
+    let playing = level_under_headphones(10);
+    assert_eq!(volume_given_back(70, Some(playing)), playing);
+    assert_eq!(volume_given_back(30, Some(playing)), 30);
 }
 
 #[test]

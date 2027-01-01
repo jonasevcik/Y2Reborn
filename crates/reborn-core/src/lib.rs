@@ -963,7 +963,7 @@ pub struct Settings {
     #[serde(default)]
     pub balance: i8,
     /// Headphones have followed `volume` before: their own level is the
-    /// whole loudness, Reborn's software level no longer applies to them.
+    /// loudness, and Reborn's software level only lowers them near the bottom.
     #[serde(default)]
     pub bluetooth_absolute_volume: bool,
     #[serde(default)]

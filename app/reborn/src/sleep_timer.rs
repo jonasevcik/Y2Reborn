@@ -81,7 +81,7 @@ impl Runtime {
         }
     }
 
-    /// The software level again after a fade (full while headphones hold the volume).
+    /// The software level again after a fade (`sink_volume`).
     fn end_sleep_fade(&mut self) {
         if std::mem::take(&mut self.sleep_fading) {
             self.playback.set_volume(self.sink_volume());

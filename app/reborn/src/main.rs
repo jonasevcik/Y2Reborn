@@ -85,7 +85,8 @@ const LOST_PEER_PLAY_WAIT: Duration = Duration::from_secs(20);
 
 /// Bluetooth headphones that report their own volume (AVRCP absolute
 /// volume) follow the player's volume, and Reborn's software level stays
-/// at full for them; others keep the software level (Y2Reborn #22).
+/// at full for them except near the bottom of the range
+/// (`level_under_headphones`); others keep the software level (Y2Reborn #22).
 #[derive(Default)]
 struct BtVolume {
     /// The headphones (device path) whose level `settings.volume` is.
@@ -102,6 +103,22 @@ fn avrcp_to_percent(volume: u8) -> u8 {
 }
 fn percent_to_avrcp(volume: u8) -> u8 {
     ((u32::from(volume.min(100)) * 127 + 50) / 100) as u8
+}
+/// Headphones' own lowest step can still be loud: under this volume the
+/// player lowers them further in software.
+const HEADPHONE_QUIET_BELOW: u8 = 30;
+/// The software level while headphones hold `volume`: full from
+/// `HEADPHONE_QUIET_BELOW` up, 1.2 dB less for each step under it, and 0 at 0.
+fn level_under_headphones(volume: u8) -> u8 {
+    match volume {
+        0 => 0,
+        v => 100 - 2 * HEADPHONE_QUIET_BELOW.saturating_sub(v),
+    }
+}
+/// The volume given back when headphones stop holding it: the wired one, but
+/// at most `playing`, the software level, when they stay the output.
+fn volume_given_back(wired: u8, playing: Option<u8>) -> u8 {
+    playing.map_or(wired, |playing| wired.min(playing))
 }
 /// The headphones' level when they take the volume over: their level times
 /// the software level they played at, so nothing gets louder.

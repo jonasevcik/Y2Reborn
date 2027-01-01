@@ -252,10 +252,11 @@ impl Runtime {
             .flash("Volume lowered after 20 hours of loud listening");
         self.checkpoint();
     }
-    /// The software level: full for headphones that hold the volume.
+    /// The software level: for headphones that hold the volume it is full,
+    /// less near the bottom of the range.
     pub(crate) fn sink_volume(&self) -> u8 {
         if self.bt_volume.device.is_some() {
-            100
+            level_under_headphones(self.model.settings.volume)
         } else {
             self.model.settings.volume
         }
@@ -290,8 +291,15 @@ impl Runtime {
         if self.bt_volume.device.is_some()
             && peer.as_ref().map(|(device, _)| device) != self.bt_volume.device.as_ref()
         {
+            // Headphones that stay the output but lose their volume refused to
+            // have it set: the player's takes over, no louder than what played.
+            let refused = matches!(&self.model.output, AudioOutput::Bluetooth(address)
+                if self.bt_state.devices.iter().any(|d| d.connected
+                    && d.address.eq_ignore_ascii_case(address)
+                    && Some(&d.path) == self.bt_volume.device.as_ref()));
+            let playing = refused.then(|| self.sink_volume());
             if let Some(wired) = self.model.settings.wired_volume.take() {
-                self.model.settings.volume = wired;
+                self.model.settings.volume = volume_given_back(wired, playing);
             }
             self.bt_volume = BtVolume::default();
             self.cap_wired_volume();
@@ -304,8 +312,8 @@ impl Runtime {
         };
         if self.bt_volume.device.is_none() {
             let wired = self.model.settings.volume;
-            // The loudness so far stays: the software level (before any
-            // headphones held the volume) moves into the headphones' level.
+            // The software level (before any headphones held the volume) moves
+            // into the headphones' level, so nothing gets louder.
             let software = if self.model.settings.bluetooth_absolute_volume {
                 100
             } else {
@@ -321,7 +329,7 @@ impl Runtime {
                 sent: None,
                 unsent: level != reported,
             };
-            self.playback.set_volume(100);
+            self.playback.set_volume(self.sink_volume());
             self.log.emit(
                 Level::Info,
                 "audio",
@@ -341,6 +349,10 @@ impl Runtime {
             if !echo && !self.bt_volume.unsent {
                 // Changed on the headphones.
                 self.model.settings.volume = avrcp_to_percent(reported);
+                // A running sleep fade sets the level itself, on its next pass.
+                if !self.sleep_fading {
+                    self.playback.set_volume(self.sink_volume());
+                }
                 self.ui.show_volume();
                 self.dirty.mark_both();
                 self.dirty.mark_persistence();
