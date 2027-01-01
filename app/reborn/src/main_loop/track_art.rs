@@ -85,7 +85,7 @@ impl Runtime {
             // Playback moved on while it was decoded.
             (_, None) if !logo => {}
             (Some(rgba), _) if self.graphics.is_some() => {
-                self.ui.accent = reborn_ui::art::accent_from_rgba(&rgba);
+                self.ui.set_cover_colours(&rgba);
                 self.show_art(rgba, owner);
             }
             // The last song's cover, held on screen for this one, goes at once (Y2Linux #181).
