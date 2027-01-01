@@ -2175,3 +2175,13 @@ fn a_headset_that_takes_its_output_away_is_no_failure() {
     assert!(!degraded(gone, Some(&wired)));
     assert!(!degraded(gone, None));
 }
+
+/// The same end of output pauses playback; other write errors and the jack still fail it.
+#[test]
+fn only_a_bluetooth_output_can_leave() {
+    let headset = AudioOutput::Bluetooth("00:11:22:33:44:55".into());
+    let gone = "ALSA -19: No such device";
+    assert!(headphones_left(gone, &headset));
+    assert!(!headphones_left("ALSA -5: Input/output error", &headset));
+    assert!(!headphones_left(gone, &AudioOutput::Wired));
+}

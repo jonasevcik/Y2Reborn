@@ -28,6 +28,7 @@ use decode::DecodeWorker;
 use media_state::*;
 use next::{Opener, Opening};
 use output::SinkWorker;
+pub(crate) use sink::headphones_left;
 use sink::*;
 use stream::*;
 const LEVEL_RAISE_FADE_MS: u32 = 2000;

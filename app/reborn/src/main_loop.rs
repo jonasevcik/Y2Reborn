@@ -1,4 +1,5 @@
 //! Startup and the main loop: `run` builds the runtime and drives input, playback, the platform and the screen.
+use crate::playback::headphones_left;
 use crate::*;
 mod render;
 mod track_art;
@@ -1450,6 +1451,14 @@ impl MainLoop {
                         rt.model.apply(Event::Position { generation, ms });
                         continue;
                     }
+                    // The write that met the closed stream first is the same departure.
+                    if matches!(&event, Event::PlaybackError { generation, message }
+                        if *generation == rt.model.generation
+                            && headphones_left(message, &rt.model.output))
+                    {
+                        rt.pause_lost_sink();
+                        continue;
+                    }
                     let persists = matches!(
                         &event,
                         Event::TrackBoundary { .. }
@@ -1801,14 +1810,8 @@ impl MainLoop {
                     rt.dirty.mark_render();
                 }
             }
-            TransportEpochState::Unavailable => {
-                rt.fail_active_transport(
-                    "Bluetooth playback PCM disappeared or lost its negotiated identity",
-                );
-                rt.ui
-                    .flash("Bluetooth audio transport changed; playback stopped");
-                rt.dirty.mark_render();
-            }
+            // Headphones on their way out close the stream before they disconnect.
+            TransportEpochState::Unavailable => rt.pause_lost_sink(),
         }
     }
 

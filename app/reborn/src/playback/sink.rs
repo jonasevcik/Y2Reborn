@@ -113,10 +113,16 @@ pub(crate) fn keeps_queued_audio(spec: &SinkSpec) -> bool {
     matches!(spec.output, AudioOutput::Bluetooth(_))
 }
 
-/// How the audio part is after a write failed: the headphones taking their output away (they were
-/// switched off, ENODEV) is no fault of the player (F102, report bde7a7ce).
+/// The headphones took their output away (switched off, back in their case): ENODEV from a
+/// Bluetooth sink.
+pub(crate) fn headphones_left(error: &str, output: &AudioOutput) -> bool {
+    matches!(output, AudioOutput::Bluetooth(_)) && error.starts_with("ALSA -19:")
+}
+
+/// How the audio part is after a write failed: headphones that left are no fault of the player
+/// (F102, report bde7a7ce).
 pub(crate) fn health_after(error: &str, spec: Option<&SinkSpec>) -> HealthState {
-    if spec.is_some_and(keeps_queued_audio) && error.starts_with("ALSA -19:") {
+    if spec.is_some_and(|spec| headphones_left(error, &spec.output)) {
         HealthState::Degraded
     } else {
         HealthState::Failed

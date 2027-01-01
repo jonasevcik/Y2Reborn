@@ -343,6 +343,26 @@ impl Runtime {
             self.checkpoint();
             return;
         }
+        self.release_paused();
+    }
+    /// The headphones' stream went away under playback: they are going (into their case, switched
+    /// off), and their disconnect may only come after. Paused where it was, not an error.
+    pub(crate) fn pause_lost_sink(&mut self) {
+        self.paused_at = Some(Instant::now());
+        self.playback_hints.clear();
+        self.release_paused();
+        self.ui.flash("Bluetooth audio stopped. Playback paused.");
+        self.log.emit(
+            Level::Warn,
+            "bluetooth",
+            "transport_unavailable",
+            "Bluetooth audio stream went away",
+            None,
+            json!({"recovery":"paused"}),
+        );
+    }
+    /// Paused with the sink closed: nothing is held for an instant resume.
+    fn release_paused(&mut self) {
         self.seek_until = None;
         self.held_since = None;
         self.abandon_pending_reconfiguration();
